@@ -11,7 +11,7 @@ At its core this is an **ML systems engineering** project: training models *and*
 
 All of it is built around an existing product with real constraints: an undocumented API contract, a 15-second timeout, a fixed 0.5 display threshold and privacy. The model is one component; the system around it is most of the work.
 
-> **Status (2026-10-21):** design v3. Integration verified on Chatwoot v4.19.0 Community Edition: [Spike 1 results](spikes/s1-integration/RESULTS.md). Next: the Spike 1 re-test and the walking skeleton, see [docs/spikes.md](docs/spikes.md).
+> **Status (2026-10-30):** design v3.2 (DOC1); implementation remains at the design/spike stage. Integration verified on Chatwoot v4.19.0 Community Edition: [Spike 1 results](spikes/s1-integration/RESULTS.md). Next: the walking skeleton and B0 access guard, then S2a; see [implementation plan](docs/implementation-plan.md) and [spikes](docs/spikes.md).
 
 ## What it does
 
@@ -20,7 +20,7 @@ All of it is built around an existing product with real constraints: an undocume
 | M1 | **Label suggestions** for a declared label set | a small encoder distilled from LLM labels and validated against human labels, compared with keyword, TF-IDF and zero-shot baselines; zero suggestions allowed | label generalization if experiments support it |
 | M1 | **Priority suggestion** | transparent **heuristic** rules, reported as such | a trained model only after independent priority labels exist |
 | M1 | AI conditions in automation rules | **not supported by design**: answered with an error, which Chatwoot treats as "condition not met" | only for explicitly scoped semantics |
-| M2 | **Routing** to a team | — | configured label → team rules using M1 output; never overrides a human assignment |
+| M2 | **Routing** to a team | — | configured label → team proposals; automatic writes only with verified atomic protection for human assignments |
 | M3 | **Grounded reply drafts** | — | local LLM + retrieval over the account's reviewed Help Center articles |
 | M4 | Escalation risk | — | optional offline experiment on a clearly named proxy target |
 
@@ -28,17 +28,18 @@ All of it is built around an existing product with real constraints: an undocume
 
 - **A gap in the open ecosystem.** Chatwoot's label and priority suggestions call a proprietary decision API (`/v1/systemone`, `noul` and `choice` questions). Generic local LLM servers do not speak it. TicketPilot is an open, self-hostable implementation of that contract, backed by trained models.
 - **Feedback quality, not just feedback.** Agent actions are captured, but the system distinguishes what it *observed* (final labels) from what it *infers* (whether a label came from a suggestion). This matters because accepted suggestions can teach a model its own mistakes.
+  Missing labels stay unknown; training candidates carry per-label evidence for the exact decision prefix and a traceable conversation revision.
 - **Verifiable change.**
   - Every model is compared with baselines on human-labeled real conversations, with confidence intervals.
-  - It is promoted only through a non-inferiority gate on the dev set, and can be rolled back.
+  - It is promoted only through a non-inferiority gate on dev decisions with fold-isolated calibration and thresholds. Promotion and rollback switch a complete inference bundle.
   - The frozen test set is read only for milestone reports, and every read is logged.
-- **Distillation, tested rather than assumed.** A small model trained on validated LLM labels must beat a zero-shot baseline and stay close to an LLM reference at a fraction of its cost and latency. If it does not, that is the reported result.
+- **Distillation, tested rather than assumed.** A small model trained on validated LLM labels must beat a zero-shot baseline and stay close to an LLM reference at a fraction of its cost and latency. If it does not, that is the reported result. Spike S2a checks this on a small sample before the data pipelines are built.
 
 ## Scope and limits (v1)
 
 - **Deployment:** a single Chatwoot deployment with a single account; English; a declared label set of about 5–10 labels; Chatwoot v4.19.0 CE pinned.
 - **Modeled account:** a retail / e-commerce support team. Evaluation uses the matching companies in the public Twitter customer-support dataset, and the other companies measure false positives only.
-- **Evidence:** offline evaluation on human-labeled held-out conversations, plus replay of public conversations through a real, running Chatwoot instance.
+- **Evidence:** offline evaluation on human-labeled held-out conversations, plus replay of public conversations through a real, running Chatwoot instance. In phase 2, if Spike S7 shows a measurable drop, a controlled company-shift experiment through the retraining loop, measured on human labels.
 - **What it is not:** there is no production deployment in v1, and no claim of user impact.
 
 ## How it plugs into Chatwoot

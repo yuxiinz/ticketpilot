@@ -32,6 +32,8 @@
 
 Labels and priority are separate requests. Suggestions are **on demand**: nothing is requested unless an agent clicks. Whether the dashboard endpoint behind the suggest button can be called with an API token (needed to drive replay) is checked in **S1b**.
 
+Offline evaluation and Path B use the same candidate/cutoff/top-3 policy as this client. Exact tie ordering is still unverified and is checked in **S1b T15**; do not invent it. Log the ordered question payload and expected shown ranks. An expected shown rank is not evidence that the browser displayed a suggestion.
+
 ### Request (verified)
 
 ```json
@@ -96,6 +98,8 @@ Verified request from "suggest reply":
 - `contact_updated` fires on every message; it is ignored.
 - Applying a suggested label produces exactly the same event as adding it by hand, and so does a label added by an automation rule (T6). The payload carries no actor. Whether activity messages (the gaps in `message_created` IDs suggest they exist) identify the actor is checked in **S1b**.
 
+**TicketPilot processing requirement (not an upstream guarantee).** Return success only after the verified event and required work commit atomically to Postgres. Deduplicate deliveries and derived effects separately; workers use leases, bounded retries and revision checks (architecture F3). Upstream retry duration and exact label-event ordering are not established by Spike 1. Do not substitute webhook arrival time or the latest message's timestamp for an unverified label-decision timestamp; ambiguous reconstruction is excluded from training.
+
 ## S4. REST API (TicketPilot → Chatwoot)
 
 Not exercised in Spike 1; first use is in S1b. Authenticated with a dedicated user's `api_access_token`.
@@ -104,15 +108,17 @@ Not exercised in Spike 1; first use is in S1b. Authenticated with a dedicated us
 |---|---|
 | Read messages (paginated) for transcript reconstruction; whether it reproduces the S1 transcript exactly is checked in **S1b** | `GET /conversations/{id}/messages` |
 | Read current conversation state before acting | `GET /conversations/{id}` |
-| Assign a team (M2, only if unset) | `POST /conversations/{id}/assignments` `{ "team_id": N }` |
+| Assign a team (endpoint candidate; atomic conditional behavior unverified) | `POST /conversations/{id}/assignments` `{ "team_id": N }` |
 | List labels and teams (config sync) | `GET /labels`, `GET /teams` |
 
-Every write is idempotent per conversation, preceded by a state re-read, and retried with backoff on 5xx only.
+**M2 writes are disabled by default.** G1 must verify an existing atomic conditional-assignment operation before enabling them; the POST above is not evidence of such a guarantee. A GET followed by a POST can overwrite a human change made between them. If no supported conditional operation exists, keep `suggest_only` and log proposals without assignment writes. Do not change Chatwoot's code.
+
+When a conditional operation is verified, preserve existing teams/human assignees, carry the verified precondition on every attempt, and treat failed preconditions as conflicts. Track an action key; on timeout or ambiguous 5xx, reconcile state before retrying with bounded backoff. Local idempotency cannot by itself prevent concurrent human changes.
 
 ## The missing conversation ID in S1
 
 S1 requests carry neither a conversation ID nor an account ID. Consequences:
-- Training data is unaffected: final labels come from S3 + S4 (observed).
+- Final state remains observable through S3 + S4, but training eligibility depends on exact-prefix evidence and annotation scope; uncertain attribution can restrict eligibility or weight. Missing labels are not negatives.
 - Suggestion outcomes are inferred by a time-window join between label changes and logged requests, checked by transcript hash where the S1 transcript can be rebuilt from S4 (architecture F3, Path B). Ambiguous matches are dropped and confidence is recorded.
 - Multi-account deployments are out of scope until identity is available.
 

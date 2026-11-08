@@ -2,6 +2,8 @@
 
 Typed versions live in `src/ticketpilot/contracts/` (pydantic). Change this document, the model and the contract tests in the same commit. Chatwoot-facing contracts are in [chatwoot-integration.md](chatwoot-integration.md). Their test fixtures are **redacted** copies of Spike 1 recordings in `tests/fixtures/chatwoot/`, pinned by SHA-256 in `tests/fixtures/chatwoot/MANIFEST`.
 
+The repository is currently at the design/spike stage. DOC1 specifies the contracts below for implementation in B0, C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
+
 ## 1. Text and model output
 
 `text.normalize_transcript(messages) -> NormalizedTranscript`
@@ -20,20 +22,34 @@ Typed versions live in `src/ticketpilot/contracts/` (pydantic). Change this docu
 | Field | Notes |
 |---|---|
 | `model_name`, `model_version` | |
+| `bundle_id` | immutable manifest digest; identifies the entire inference pipeline |
 | `label_probs` | map business label → calibrated probability (mapped labels only) |
 | `returned_scores` | map business label → score returned to Chatwoot (operating point at 0.5; 0 for unmapped or disabled labels) |
 | `unmapped_labels` | labels in the request that the model does not know |
+
+`DisplayPolicyInput`: ordered candidate question keys and labels, returned scores, `display_policy_version`. `DisplayPolicyOutput`: ordered `expected_shown_keys` (at most 3). The shared policy follows architecture.md §7; expected display is not observed UI exposure. The verified tie rule is versioned with the policy.
+
+`InferenceBundleManifest`: `schema_version`, `bundle_id` (digest of canonical manifest content excluding this field), `model_name`, `model_version`, `files` (relative path → SHA-256), `runtime_compatibility`, `preprocessing_version`, ordered `label_ids`, `mapping_hash`, `input_view`, `max_length`, `display_policy_version`, `training_manifest_hashes`, `dev_manifest_hash`, `evaluation_run_id`. Files include model/baseline artifacts, tokenizer/vocabulary, calibrator, thresholds, disabled labels, score transform, priority rules and response-affecting config. Baseline bundles explicitly mark inapplicable components; they do not silently omit required files. E1 validates the manifest and loads one complete bundle atomically.
+
+`DecisionPolicyEvaluation`: `recipe_hash`, `dev_manifest_hash`, `fold_manifest_hash`, per-item `outer_fold`, `policy_hash`, `raw_scores`, `calibrated_probs`, `returned_scores`, ordered candidates and expected shown keys. A distinct `release_policy_hash` identifies the all-dev refit; release-fit scores cannot replace fold-isolated evaluation scores.
 
 ## 2. Configuration
 
 ### `configs/pools.yaml`
 ```yaml
-version: 1
-hash_salt: tp-pools-v1             # thread_id hash → pool
-in_domain_companies: [AmazonHelp, Tesco, sainsburys, AskTarget, ...]   # fixed in Spike 2
-test_only_companies: [...]         # in-domain companies held out entirely
-later_period_start: 2017-11-20     # example; threads started on/after it go only to dev or test (by hash)
-fractions: { train: 0.70, simulation: 0.10, dev: 0.10, test: 0.10 }   # for earlier threads
+version: 1                         # frozen when the first S2a sample is drawn (data.md §5)
+hash_salt: tp-pools-v1             # never changed after freezing
+# bucket = int(sha256(f"{hash_salt}:{thread_id}").hexdigest()[:8], 16) / 16**8, with thread_id = root tweet ID
+# order: company in test_only_companies → test; later period → dev (bucket < 0.5) or test; else by fractions
+in_domain_companies: [AmazonHelp, Tesco, sainsburys, AskTarget, ...]   # refined in S2a, frozen in S2b; changing it moves no thread
+test_only_companies: [...]         # result of test_only_draw
+test_only_draw:
+  seed: <int>                      # recorded before the draw
+  n: 2
+  excluded: [AmazonHelp, Tesco, UPSHelp, AskPayPal]   # > 10% of candidate volume; uncertain domain fit
+later_period_start: <date>         # 85th percentile of in-domain thread start times, from timestamps only
+later_period_split: { dev: 0.5, test: 0.5 }
+fractions: { train: 0.70, simulation: 0.10, dev: 0.10, test: 0.10 }   # earlier threads; consecutive bucket intervals in this order
 ```
 
 ### `configs/taxonomy.yaml`
@@ -64,7 +80,8 @@ account_labels:
 model: <hosted LLM id>
 guide_version: 0
 prompt_file: configs/prompts/teacher_v0.txt
-pool: train
+pools: [train, simulation]         # train → training data; simulation → simulated-agent labels only
+validation_pool: dev               # validation runs only; output goes to eval reports, never to labeled/twitter_teacher
 max_items: 4000
 acceptance: { min_precision: 0.85, min_recall: 0.60 }   # per label, on dev
 ```
@@ -82,14 +99,39 @@ model:
   max_length: 256
   label_text: name_only          # used by zero_shot and llm_reference
 train: { epochs: 3, lr: 2.0e-5, batch_size: 32, seed: 13 }
-calibration: { method: platt, per_label_intercept: true, cross_fit_folds: 5 }
+learning_curve:                  # D3; teacher labels only; volume rule in data.md §4
+  sizes: [500, 1000, 2000, 4000] # nested subsets, sampled by thread
+  seeds: [13, 14, 15]
+  early_stopping: { holdout: 0.1, max_epochs: 10 }   # split of each subset, never dev
+calibration: { method: platt, per_label_intercept: true }
+evaluation:
+  outer_folds: 5
+  inner_folds: 4
+  fold_seed: 13
+  group_by: thread_and_duplicate_cluster
+  offline_candidates: all_declared_labels  # no prior assignments assumed
 decision:
   target_shown_precision: 0.8    # on the lower 95% bound; mapped to 0.5
+  min_fit_positives: 30          # fitting folds only; insufficient support disables label
+  policy_file: configs/decision_policy.yaml
 gate:                            # non-inferiority, fixed before data
   delta_precision: 0.05
   delta_coverage: 0.05
   bootstrap: { unit: thread, n: 2000 }
 ```
+
+### Additional versioned configs
+
+| File | Required choices |
+|---|---|
+| `configs/decision_policy.yaml` | returned-score transform, threshold grid and deterministic search order/objective, interval method and resamples, minimum shown support, disabled-label behavior, display cutoff 0.5, top-k 3, tie rule verified by S1b T15; search evaluates complete threshold vectors under the display policy |
+| `configs/data_access.yaml` | protected roots and dataset identities, build/freeze/report permissions, permitted milestone names, report ledger and build/audit ledger paths, sealed-index roots; audit mode has no frozen-file read permission |
+| `configs/leakage.yaml` | normalizer/hash/MinHash settings, fixed audit encoder revision, embedding similarity threshold, cluster conflict policy; fixed before processing test text, never selected using test matches |
+| `configs/serving.yaml` | desired bundle reference, cache TTL/capacity, warm-up/compatibility checks, activation timeout, spool bounds; response-affecting choices are copied into the bundle |
+| `configs/feedback.yaml` | inactivity delay, reconciliation delay, worker lease, retry/backoff limits, requeue policy, timestamp uncertainty rules, per-evidence eligibility/weights and retention; no missing-label-as-negative option |
+| `configs/routing.yaml` | default `mode: suggest_only`, confidence cutoff, label-to-team mapping; `conditional_assign` requires G1 capability evidence and precondition contract |
+
+Numeric operational defaults are fixed by their implementation tasks and tests; unverified external behavior is not assigned a guessed default. Deployment cannot enable an incomplete policy.
 
 ## 3. Datasets (Parquet, one directory per version, with `_manifest.json`)
 
@@ -97,7 +139,13 @@ gate:                            # non-inferiority, fixed before data
 `id`, `text`, `intent`, `category`, `flags`, `response`, `dup_cluster`, `split` ∈ {train, dev, test, unseen_test}
 
 ### `curated/twitter/v{N}/threads`
-`thread_id`, `company`, `in_domain`, `turns` (array of {role, text, created_at}, masked), `n_turns`, `started_at`, `ended_at`, `dup_clusters`, `pool` ∈ {train, simulation, dev, test}
+`thread_id` (root tweet ID), `company` (author of the first outbound tweet), `in_domain`, `turns` (array of {role, text, created_at}, masked), `n_turns`, `started_at`, `ended_at`, `dup_clusters`, `pool` ∈ {train, simulation, dev, test}
+
+Test partitions are physically separated from ordinary train/dev readers. B0 protects dataset identity as well as paths, including alternate exports and raw-source routes (data.md §5).
+
+### Sealed leakage index (restricted, label-free)
+
+`LeakageIndexManifest`: dataset/build ID, protected membership digest, data/config/code hashes, normalizer and fixed encoder revision, index checksums, freeze time. Internal entries contain protected item/thread identifiers, duplicate fingerprints and, for selected evaluation prefixes, audit embeddings. They contain no labels and are not exported to training or evaluation callers. `LeakageAuditResult` exposes only candidate-side exclusion IDs, reason codes, aggregate counts and index/config hashes; no matched test IDs, text, labels, vectors or per-pair similarities. Missing/mismatched indexes fail closed; the auditor cannot reconstruct them from frozen files or raw copies.
 
 ### `labeled/twitter_{dev|test}/v{N}` (human)
 | Column | Notes |
@@ -110,12 +158,15 @@ gate:                            # non-inferiority, fixed before data
 | `insufficient_info` | bool |
 | `annotator`, `second_annotator`, `adjudicated` | provenance |
 | `guide_version` | |
+| `assessed_labels`, `annotation_scope` | labels actually assessed for this exact prefix; scope ∈ complete, partial; complete requires all declared labels assessed |
 
 ### `labeled/twitter_teacher/v{N}`
-Same label columns as the human sets, plus `teacher_model`, `prompt_hash`, `guide_version`, `raw_response`. Pool is always `train`.
+Same label columns as the human sets, plus `pool` ∈ {train, simulation}, `teacher_model`, `prompt_hash`, `guide_version`, `raw_response`. Simulation rows are used only as simulated-agent labels (E8).
 
 ### `features/m1_multilabel/v{N}`
-`text`, `targets` (map business label → 0/1), `source` ∈ {bitext, teacher, production}, `is_out_of_scope` (all targets 0), `weight`, `pool`. Bitext targets come from the mapping; an intent that maps to a label is never a negative for it.
+`item_id`, `thread_id`, `prefix_hash`, `text`, `targets` (map business label → 0/1), `target_mask` (same keys → bool), `target_evidence` (per-label kind, source record, guide/mapping version and decision cutoff), `annotation_scope` ∈ {complete, partial}, `source` ∈ {bitext, teacher, replay, production}, `feedback_revision_id` (required for replay/production), `is_out_of_scope` (bool or null), `weight` (per-label), `pool`.
+
+`target_mask[label] = false` means unknown: its stored target is a serialization placeholder, ignored by loss, label metrics and negative counts. Evidence kinds are `mapped`, `human`, `teacher`, `observed_weak`; inferred suggestion outcomes are not evidence kinds. Complete scope requires all labels known; `is_out_of_scope = true` requires complete scope and all-negative targets, and is null for partial scope. Drop rows with no eligible targets. Bitext targets follow the versioned mapping; an intent that maps to a label is never a negative for it. Failed teacher-validation labels are masked unless separate eligible evidence exists. Replay means finalized simulation-pool conversations from Path A; evidence must refer to the exact replayed prefix, never a later teacher-labeled prefix.
 
 ## 4. Operational tables (Postgres `tp`)
 
@@ -125,22 +176,33 @@ Same label columns as the human sets, plus `teacher_model`, `prompt_hash`, `guid
 | `id`, `created_at`, `request_id` | |
 | `raw_hash`, `conversation_key` | match keys |
 | `question_key`, `question_kind` | kind ∈ {label, priority, condition_rejected} |
+| `question_position`, `questions_hash` | ordered request identity; hash covers keys, kinds, instructions and criteria |
 | `label_name`, `label_description` | nullable |
 | `label_mapped` | bool; false → returned 0 |
 | `raw_score`, `calibrated_prob`, `returned_score` | label questions |
 | `choice`, `confidence` | priority |
 | `model_name`, `model_version`, `input_view` | |
+| `bundle_id`, `display_policy_version` | active complete bundle and shared display policy |
+| `expected_shown_rank` | nullable; 1–3 after candidate filtering/top-k, not a browser exposure event |
 | `latency_ms`, `stage_latencies` (jsonb) | |
-| `is_repeat` | same `raw_hash` within the cache window |
+| `is_repeat` | same account, raw hash, bundle and ordered questions within the cache TTL |
 | `error` | nullable; set when the fail-safe answer was returned |
 
 The zero-suggestion rate is computed per `request_id` (no label question with `returned_score` ≥ 0.5).
 
 ### `webhook_event`
-`id`, `received_at`, `delivery_id` (unique), `event`, `account_id`, `conversation_id`, `signature_ok`, `meaningful` (passes the diff filter), `raw_body` (bytes, for signature checks), `payload` (jsonb), `processed_at`.
+`id`, `received_at`, `delivery_id` (unique), `event`, `account_id`, `conversation_id`, `event_at` (nullable, from verified event semantics), `ordering_status` ∈ {known, uncertain}, `signature_ok`, `meaningful` (passes the diff filter), `raw_body` (bytes, for signature checks), `payload` (jsonb), `processed_at`. Message timestamps cannot automatically serve as label-change timestamps. Receipt and required work-item creation commit before success is acknowledged.
+
+### `work_item`
+`id`, `kind`, `event_id` (nullable for scheduled reconciliation), `account_id`, `conversation_id`, `idempotency_key` (unique), `state` ∈ {pending, leased, succeeded, failed}, `attempts`, `available_at`, `lease_token`, `lease_expires_at`, `last_error`, `completed_at`. Expired leases may be reclaimed; completion checks the current token. Derived writes and successful completion commit together. Bounded retry exhaustion retains failed work for explicit, audited requeue. A scheduled finalization must recheck current conversation state.
+
+### `conversation_state`
+`account_id`, `conversation_id` (composite unique key), `revision`, `current_feedback_revision_id` (nullable), `status`, `training_eligible`, `reconcile_after`, `last_reconciled_at`. Serialize updates per conversation and compare revisions when committing S4-derived results. Reopen or unresolved ordering invalidates eligibility without mutating historical feedback snapshots.
 
 ### `labeled_conversation` (observed)
-`id`, `account_id`, `conversation_id`, `finalized_at`, `final_labels`, `final_priority`, `team_id`, `transcript` (normalized), `decision_prefixes` (jsonb: label → prefix text at the time it was applied), `label_source` (jsonb: label → {source ∈ accepted_inferred | added_independently | automation | unknown, confidence}), `pool`.
+`id`, `account_id`, `conversation_id`, `revision` (unique with account/conversation), `supersedes_id`, `finalized_at`, `finalization_reason`, `source_event_ids`, `final_labels`, `final_priority`, `team_id`, `transcript` (normalized), `decisions` (list of `FeedbackDecision`), `label_source` (jsonb: label → {source ∈ accepted_inferred | added_independently | automation | unknown, confidence}), `pool`, `source_thread_id` (required for replay). Snapshots are immutable; current eligibility lives in `conversation_state`.
+
+`FeedbackDecision`: `decision_id`, `label`, `action` ∈ {added, removed, assessed}, `event_at`, `message_cutoff`, `prefix_hash`, `prefix_text`, `reconstruction_status` ∈ {exact, uncertain}, `evidence_kind`, `evidence_ref`, `assessed_targets` (label → 0/1, only explicitly assessed labels), `annotation_scope`, `attribution` (optional inferred source/confidence/outcome reference for this decision). Unknown timestamps/cutoffs are nullable and require uncertain status. A list preserves repeated add/remove decisions; final labels never overwrite their history. The revision-level `label_source` is a summary, not a substitute for decision-level attribution. Only exact, eligible evidence generates training targets. Explicit negative assessment requires human/validated-teacher evidence; removal alone does not prove a request was never raised.
 
 ### `suggestion_outcome` (inferred)
 `id`, `prediction_id`, `conversation_id`, `match_type` ∈ {time_window, time_window_hash_checked}, `match_confidence`, `label_name`, `outcome` ∈ {accepted_inferred, added_independently, automation, unknown}, `decided_at`.
@@ -148,7 +210,7 @@ The zero-suggestion rate is computed per `request_id` (no label question with `r
 Dropped links (several candidate requests in the window) are counted in a `match_stats` table per day: `candidates`, `linked`, `dropped_ambiguous`, `unmatched`.
 
 ### `routing_log` (phase 3)
-`id`, `created_at`, `conversation_id`, `inputs` (jsonb: `M1Output`), `proposed_team_id`, `action` ∈ {assigned, skipped_low_conf, skipped_already_assigned}, `outcome_reassigned`, `first_response_s`.
+`id`, `created_at`, `account_id`, `conversation_id`, `inputs` (jsonb: `M1Output`), `proposed_team_id`, `mode`, `capability_evidence_ref`, `action_key`, `expected_assignment_state`, `action` ∈ {suggested, assigned, skipped_low_conf, skipped_already_assigned, skipped_conflict, pending_reconciliation}, `outcome_reassigned`, `first_response_s`. Effect metrics are nullable for unexecuted suggestions. The external conditional-write schema is defined only after G1 verifies it; it is not an assumed Chatwoot feature.
 
 ### `draft_log` (phase 3)
 `id`, `created_at`, `conversation_id` (parsed from the S2 prompt), `retrieved` (jsonb: article ID, passage, updated_at), `draft`, `followups` (jsonb), `model_version`, `next_agent_message`, `edit_distance`, `outcome` ∈ {sent_as_is, edited, replaced, unknown}.

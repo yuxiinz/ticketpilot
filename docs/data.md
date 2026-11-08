@@ -16,7 +16,7 @@ Raw files are never committed (`data/` is git-ignored). Pool rules and evaluatio
 
 **Domain mix.** The largest companies are AmazonHelp (169,840 outbound tweets), AppleSupport, Uber_Support, SpotifyCares, then airlines, telecoms, games and banks. Retail / e-commerce is a minority. A rough keyword count by the second review found that about 23% of sampled first tweets matched any of the example labels. This is a crude proxy, but large enough to shape the design.
 
-**Candidate in-domain companies (retail / e-commerce; final list fixed in Spike 2).** Outbound tweet counts in parentheses:
+**Candidate in-domain companies (retail / e-commerce; refined in S2a and frozen in S2b).** Outbound tweet counts in parentheses:
 - AmazonHelp (169,840), Tesco (38,573), sainsburys (19,466), AskTarget (13,218)
 - ArgosHelpers (12,174), marksandspencer (11,504), AskPayPal (11,298), Morrisons (10,126)
 - AskeBay (9,686), AldiUK (8,114), NikeSupport (3,468), Walmart (2,643), NeweggService (1,079)
@@ -55,7 +55,7 @@ The account's own reviewed articles are the knowledge source for M3 drafts, with
   - Name-only by default, because that is what Chatwoot sends when labels lack descriptions (Spike 1).
   - Starting candidates: `order`, `shipping`, `refund`, `billing`, `account`.
   - `complaint` is dropped from v1: on Twitter almost every thread is a complaint, so the label carries no information.
-  - Spike 2 fixes the final set from measured coverage and prevalence. If coverage is low, labels are added from the most frequent uncovered requests (for example `product_availability` or `store_experience`). Bitext is not needed for them, because teacher labels provide the training signal.
+  - S2a revises the set from measured coverage, and S2b freezes it. If coverage is low, labels are added from the most frequent uncovered requests (for example `product_availability` or `store_experience`). Bitext is not needed for them, because teacher labels provide the training signal.
 - **Mapping** (`configs/label_mapping.yaml`, versioned): business label ↔ internal intents, many-to-many, with an optional description for each business label.
   - It converts Bitext intents into label targets.
   - It defines labels in the annotation guide.
@@ -65,11 +65,12 @@ The account's own reviewed articles are the knowledge source for M3 drafts, with
 
 Annotation produces the Twitter **dev** set and the **frozen test** set (and, in phase 2, an independent priority set).
 
-**Guide** (`docs/annotation-guide.md`, v0 written in Spike 2). It covers:
+**Guide** (`docs/annotation-guide.md`, v0 written for S2a). It covers:
 - label semantics ("ever raised in the transcript window");
 - multi-label rules;
 - **none applies**;
 - **insufficient information** (excluded from precision, counted separately).
+- annotation coverage: which labels were assessed for this exact prefix. An omitted label is negative only under an explicit complete-label annotation; otherwise it is unknown.
 
 The priority rubric is added in phase 2.
 
@@ -83,33 +84,46 @@ The priority rubric is added in phase 2.
 **Blindness:** annotators see no model or teacher output.
 
 **Second annotator**
-- A second person (a classmate) labels **60–100** dev items independently. Agreement is reported as Cohen's κ per label and as positive agreement, with bootstrap intervals; disagreements are adjudicated.
+- In S2b, a second person (a classmate) labels **60–100** of the S2a dev items independently. Agreement is reported as Cohen's κ per label and as positive agreement, with bootstrap intervals; disagreements are adjudicated.
 - If no second person is available, agreement with the teacher LLM is reported under that name, never as κ, and the README states the limitation.
 
-**Sizes, derived from Spike 2 prevalence (not fixed in advance)**
+**Sizes, derived from S2a prevalence (not fixed in advance)**
 - **Test:** n = ⌈30 / p_min⌉, where p_min is the lowest prevalence among the labels that should enter decisions, capped at 500. Labels below that prevalence are reported descriptively only.
-- **Dev:** about 200–300 items, including the Spike 2 sample, plus a small batch added per retraining cycle.
+- **Dev:** about 200–300 items, including the S2a sample, plus a small batch added per retraining cycle.
 
-**Budget estimate.** About 400–800 items at roughly 40–60 s each, i.e. 5–13 hours, spread over phase 1. Spike 2 measures the real throughput.
+**Budget estimate.** About 400–800 items at roughly 40–60 s each, i.e. 5–13 hours, spread over phases 0 and 1. S2a measures the real throughput.
 
 ## 4. Teacher labeling
 
 | Aspect | Rule |
 |---|---|
-| Input | Twitter **train-pool** prefixes (in-domain companies, plus some out-of-domain for negatives), built with the same prefix rule |
-| Teacher | a strong hosted LLM, prompted with the annotation guide; a local 7–8B model is a cheaper candidate compared in Spike 2 |
+| Input | Twitter **train-pool** prefixes (in-domain companies, plus some out-of-domain for negatives) for training data; **simulation-pool** prefixes only as labels for simulated agents (E8, E9); dev prefixes only for validation. All built with the same prefix rule |
+| Teacher | a strong hosted LLM, prompted with the annotation guide; a local 7–8B model is a cheaper candidate, optionally compared in S2b |
 | Output | business labels, none applies, insufficient information; stored in `data/labeled/twitter_teacher/v<N>/` |
-| Validation | per label on the human-labeled dev set: precision ≥ 0.85 and recall ≥ 0.6 (point estimates, intervals reported); labels that fail are not taken from the teacher |
-| Size | a few thousand prefixes in phase 1 |
+| Validation | per label on the human-labeled dev set: precision ≥ 0.85 and recall ≥ 0.6 (point estimates, intervals reported); labels that fail are not taken from the teacher. S2a applies the same thresholds micro-averaged, as a go/no-go; S2b applies them per label, re-checked on the full dev set before C2 |
+| Size | about 2,000 in S2a; 2,000–4,000 in C2; the D3 learning curve decides whether to extend (rule below) |
 | Provenance | teacher model ID, prompt hash, guide version, date, token usage and cost in the manifest |
-| Restrictions | never run on dev text for training, never on test text, never on production data |
+| Restrictions | never on dev text for training, never on test text, never on production data; simulation-pool labels reach training only through the feedback loop (Path A) |
+
+**Volume rule (fixed before D3).** On dev, compare the encoder's micro-AUPRC at 2,000 and 4,000 teacher labels (averaged over the subset seeds) with a paired thread-level bootstrap. If the 95% interval of the difference includes 0, teacher labeling stops at 4,000. If its lower bound is > 0 and the point estimate is ≥ 0.02, labeling extends to 8,000 if the budget allows. The decision goes into the decisions log.
 
 ## 5. Splits and pools
 
-Pools are defined in `configs/pools.yaml` **before** any sampling:
-- a hash of the thread ID decides the pool;
-- the in-domain and held-out company lists;
-- a time cut ("later period"; the data spans only a few weeks).
+Pools are defined in `configs/pools.yaml` **before** any sampling, including the S2a sample. The rules are exact, so the pandas computation in S2a and the Spark job (B2) produce the same assignment.
+
+- **Thread, company, start.** A thread is the reply tree under an inbound (customer) tweet that has no `in_response_to_tweet_id`. `thread_id` is that root tweet's ID, `started_at` is its `created_at`, and `company` is the author of the first outbound tweet in the thread. Threads without an outbound tweet are dropped.
+- **Hash.** `bucket = int(sha256(f"{hash_salt}:{thread_id}").hexdigest()[:8], 16) / 16**8`, a number in [0, 1).
+- **Assignment, in this order:**
+  1. `company` in `test_only_companies` → test;
+  2. `started_at` ≥ `later_period_start` → dev if `bucket` < 0.5, otherwise test;
+  3. otherwise by `fractions`, as consecutive intervals of `bucket` in the order train, simulation, dev, test.
+- **Test-only companies.** Two companies, drawn once with a recorded seed before any text is read, from the in-domain candidates in §1, excluding:
+  - companies with more than 10% of the candidates' outbound tweets (AmazonHelp, Tesco). Holding them out would remove too much training and dev data, and S7 needs AmazonHelp;
+  - companies whose domain fit is uncertain (UPSHelp: delivery only; AskPayPal: payments). Test-only companies cannot be inspected before a milestone, so S2a cannot check their fit.
+
+  With two companies, the held-out slice is reported as "on these two companies", not as generalization to unseen companies: the thread bootstrap does not capture variation between companies.
+- **Later period.** `later_period_start` is the 85th percentile of `started_at` over in-domain threads (candidate list at freeze time), computed from timestamps only and written into the file as a date. The data spans only a few weeks, so this is a "later period", not a long-term time split.
+- **Freeze.** `pools.yaml` v1 is frozen when the first S2a sample is drawn. After that, changing `hash_salt`, `test_only_companies`, `later_period_start` or `fractions` requires a new version, a leakage audit of every labeled item and a decisions-log entry; labeled items keep the pool they were labeled in. Changing `in_domain_companies` is allowed (S2a, S2b), because it moves no thread between pools.
 
 | Source | Unit | Rule |
 |---|---|---|
@@ -119,8 +133,24 @@ Pools are defined in `configs/pools.yaml` **before** any sampling:
 
 **Leakage checks**
 - **Thread level:** every split is validated by thread ID and by near-duplicate cluster, using MinHash over customer turns in Spark.
-- **Embeddings:** similarity is checked only between the labeled sets (dev, test) and the training data, including teacher-labeled data. A full embedding pass over 2.8M tweets is not worth its cost.
+- **Embeddings:** compare candidate training data, including teacher-labeled data, against dev and the sealed index of selected test prefixes. Generate test embeddings in the restricted build path before dataset freeze using a fixed audit encoder, not a candidate model. A full embedding pass over 2.8M tweets is not worth its cost.
 - A violation fails the pipeline.
+
+### Access, construction and freeze (B0)
+
+The guard is implemented in B0, before S2a sampling, B2/B3 dataset construction or C1 test annotation. D1 consumes it; D1 does not introduce a later access exception. Freezing `pools.yaml` fixes membership rules, while freezing a dataset seals its constructed artifacts; these are distinct events.
+
+| Mode | Allowed access | Output and restrictions |
+|---|---|---|
+| Build/annotate, before dataset freeze | assigned public source records, deterministic pool assignment, blind human annotation of selected test items | protected test artifacts and label-free duplicate indexes; no teacher calls on test, model fitting, scoring or development inspection of test text/labels |
+| Leakage audit | candidate-side data and sealed protected indexes only | excluded candidate IDs, reason codes, aggregate counts and index/config hashes; no test examples, labels, vectors, matched test IDs or per-pair similarities leave the auditor |
+| Milestone report | frozen test artifacts, only with `--milestone <name>` | one batch for the predeclared models per milestone; record the read in roadmap's test-read ledger before opening data; failures retain the entry |
+
+Build/freeze records include source hashes, pool rules, annotation scope, index checksums and code/config versions. Define the duplicate algorithm, encoder revision, thresholds and conflict policy in `configs/leakage.yaml` before processing test text. Freeze the resulting index alongside the test dataset. B1/B2 generate thread/MinHash protection; C1 generates the selected-prefix embedding index, and B3 does the corresponding Bitext work. Before full clustering exists, S2a must run the configured thread/duplicate checks on its proposed sample through the restricted build/audit path; a collision fails the run rather than being waived for the spike.
+
+Protected artifacts are physically partitioned and accessed through a common guard keyed by dataset identity and manifest, not only directory names. A raw-source reread or alternate export cannot bypass an already-frozen test boundary. Audit callers cannot open frozen files, request arbitrary text search, or rebuild a missing index from raw copies. Missing/stale indexes fail closed; an index change needs an explicit dataset-governance decision, never an automatic model-development fallback. A reproducible index may be restored from its checksummed backup.
+
+On a duplicate conflict, exclude the non-test candidate according to the fixed policy; do not move a labeled thread to another pool or alter frozen test membership. Conflicts among non-test pools also fail the job until exclusions produce a disjoint candidate manifest. Log build, freeze and audit operations in an append-only access ledger under `data/audit/`, with summarized decisions in roadmap; these operations produce no test metrics. The milestone test-read ledger remains exclusively for actual frozen-test reads. Test text/indexes are never training features or retrieval sources.
 
 ## 6. Production data (observed vs. inferred)
 
@@ -129,7 +159,17 @@ Tables are defined in [interfaces.md](interfaces.md) §4:
 - `suggestion_outcome`: **inferred** outcomes with confidence;
 - `prediction_log`: what the model returned.
 
-Simulated agents (`sim/`) run only on the simulation pool. They take labels from teacher or human labels, never from the model's suggestions. Their outputs test the pipeline and are never reported as evidence of user value or model improvement.
+**Training targets are scoped to evidence.** Each feature row refers to one decision prefix and carries `targets`, `target_mask`, per-label evidence/weights and annotation scope (interfaces.md §3). Known positives/negatives participate in loss; unknown labels are masked from loss, metrics and negative counts. A row with no eligible targets is omitted. `none applies`/out-of-scope requires a complete all-negative assessment; partial annotation cannot establish it.
+
+- An observed label addition may supply a weak positive only for an exactly reconstructed decision prefix under the configured eligibility policy. Record it as `observed_weak`, not adjudicated human truth. Missing labels and removals are not negative assessments under the "ever raised" semantics.
+- Human or validated-teacher assessments can supply positive and negative targets only for the labels and prefix they actually assessed. Labels failing teacher validation remain unknown unless separate eligible evidence exists. Bitext uses its explicit versioned mapping assumptions.
+- Path B attribution (`accepted_inferred`, etc.) may restrict eligibility or change weights; it cannot manufacture targets or establish annotation completeness. Inferred acceptance alone is never a ground-truth label.
+- A later final label is never projected onto earlier prefixes. Unknown event time, missing messages or conflicting ordering makes reconstruction uncertain and excludes it from training until reconciled.
+- Training exports select the current eligible conversation revision, deduplicate by source thread/conversation and decision, and record revision IDs. Reopen invalidates current eligibility; late events or subsequent resolution produce superseding snapshots. Earlier training manifests remain immutable and auditable.
+
+Simulated agents (`sim/`) run only on the simulation pool. They take labels from teacher or human labels of those threads, never from the model's suggestions. Finalized replay conversations may become training data (`source = replay`); this is the only way simulation-pool text enters training, and it never enters dev or test. Simulation results are never reported as evidence of user value, and as evidence of model improvement only under the controlled-shift rule ([architecture.md](architecture.md) principle 11, [spikes.md](spikes.md) S7).
+
+Replay provenance links `source_thread_id`, the exact prefix hash and teacher/human evidence through the driver and Path A. A complete simulation annotation is usable only at that same prefix; it does not make earlier messages fully labeled. Replay evaluation reports precision/recall only where independent annotation is complete, with coverage counts; partial ordinary feedback supports observed-action agreement only. Exclude every thread used to train a model from that model's replay evaluation, including alternate revisions and prefixes.
 
 ## 7. Storage zones
 
@@ -140,5 +180,6 @@ Simulated agents (`sim/`) run only on the simulation pool. They take labels from
 | labeled | `data/labeled/<set>/v<N>/` | human sets with annotator IDs and guide version; teacher sets with teacher provenance |
 | features | `data/features/<task>/v<N>/` | tied to curated and labeled versions |
 | feedback | `data/feedback/<date>/` | append-only export of production tables |
+| audit | `data/audit/` | append-only build/freeze/access records, restricted sealed duplicate indexes, exclusion manifests; no committed data |
 
 MinIO replaces local paths only when more than one host needs the data.

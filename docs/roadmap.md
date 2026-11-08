@@ -4,23 +4,28 @@ Single developer, part-time, with coding agents. Deadlines are tied to **scope**
 
 | Phase | Target | Milestones | Deliverable |
 |---|---|---|---|
-| 0 | Oct 21–24 | A, S1b | Chatwoot v4.19.0 shows suggestions from TicketPilot (keyword baseline); one-command setup; feedback attribution questions answered |
-| 1 | Oct 24 – Nov 5 | B, C, D | Spark pipelines with pools and leakage checks; Spike 2 decisions; human dev and frozen test sets; teacher-labeled training data; `keyword` / `tfidf_lr` / `zero_shot` / `encoder_multilabel` compared with intervals; milestone report 1 |
-| 2 | Nov | E | Registry and gate; serving envelope; feedback loop (observed + inferred); replay through Chatwoot; one retraining rehearsal; LLM reference comparison |
-| 3 | Nov – Dec 9 | G | Rule-based routing; Help Center-grounded drafts with human review; Big Data final presentation |
+| 0 | Oct 21–27 | A, B0, S2a | Chatwoot v4.19.0 shows suggestions from TicketPilot (keyword baseline); one-command setup; access guard before sampling; S2a feasibility decision |
+| 1 | Oct 27 – Nov 5 | B (remaining tasks incl. S2b), C, D, S1b T15 | Spark pipelines and sealed leakage indexes; human dev/frozen test sets; teacher data; family comparisons with fold-isolated decision policies; learning curve; display parity; milestone report 1 |
+| 2 | Nov | remaining S1b checks (before E4), E, S7 | Complete-bundle registry/gate; serving envelope; recoverable feedback loop with masked targets and revisions; replay; S7 and retraining demonstration or rehearsal; milestone report 2 |
+| 3 | Nov – Dec 9 | G | Routing proposals (automatic writes only if conditional API verified); Help Center-grounded drafts with human review; Big Data final presentation |
 | — | after | H | Optional experiments, including a real deployment if a suitable account appears |
+
+Dates above are the original targets, not completion claims. DOC1 changes dependencies; unfinished work is tracked below rather than marked complete because a target date passed.
 
 ## Status
 
-- [x] Design v1 → review 1 → design v2 → review 2 → design v3
+- [x] Design v1 → review 1 → design v2 → review 2 → design v3 → design v3.1 (author proposals P1–P3)
+- [x] Design v3.2 / DOC1: evaluation, feedback, access, release, recovery and routing contracts aligned (2026-10-30; documentation only)
 - [x] Raw data in place (Twitter, Bitext)
 - [x] Spike S1: integration verified on Chatwoot v4.19.0 CE
+- [ ] Spike S2a
+- [ ] B0 access guard (before S2a and test-artifact construction)
+- [ ] Milestone A (A0: local repository created 2026-10-23; GitHub remote pending)
 - [ ] Spike S1b
-- [ ] Milestone A
 
 ## Test-set reads
 
-Every read of a frozen test set is logged here (the D1 guard appends a line). A read never changes a decision taken in the same milestone.
+Every read of a frozen test set is logged here by the B0 guard, reused by D1. The guard appends the entry before opening data and retains it on failure; the report/result status is filled afterward. Models and milestone are declared before the read, and a read never changes a decision taken in that milestone. Build/freeze and index-only audits have a separate append-only access ledger under `data/audit/` (data.md §5); they do not open frozen files or produce test metrics. DOC1 did not access any test data.
 
 | Date | Milestone | Test set (version, hash) | Models evaluated | Report |
 |---|---|---|---|---|
@@ -28,7 +33,7 @@ Every read of a frozen test set is logged here (the D1 guard appends a line). A 
 
 ## Decisions log
 
-"R1 #n" and "R2 Xn" refer to the items of review 1 and review 2.
+"R1 #n" and "R2 Xn" refer to the items of review 1 and review 2. "P1"–"P3" refer to the author's proposals of 2026-10-23: a model-feasibility check before the data pipelines (P1), a learning curve for teacher volume (P2), and a simulated distribution shift (P3).
 
 | Date | Decision | Why |
 |---|---|---|
@@ -77,8 +82,27 @@ Every read of a frozen test set is logged here (the D1 guard appends a line). A 
 | 2026-10-21 | Bitext leader clustering; embedding check only for labeled sets vs. training data | R2 M12 |
 | 2026-10-21 | Spike S1b re-test (hash rebuild, actor, programmatic trigger, HMAC on raw body, description payload, label-suggestion timing); redacted fixtures | R2 M1, M2, M10, L1–L6 |
 | 2026-10-21 | Drop the planned deployment on the author's site; replay through Chatwoot is the end-to-end evidence; a real deployment is optional (H8) | R2 L10; the site has almost no support traffic |
+| 2026-10-23 | Split Spike 2 into S2a (model feasibility: pandas, before the data pipelines, author only) and S2b (agreement and freeze); S2a trains students on teacher labels and compares them with `zero_shot` | v3's Spike 2 never trained on teacher labels, so the distillation claim would first have been tested in D2/D3, after the Spark ETL (P1) |
+| 2026-10-23 | S2a samples through frozen pools, not an exclusion list; its 150 items join dev | keeps R2 M8; no extra list for every job to honor (P1) |
+| 2026-10-23 | S2a judges the teacher by micro precision/recall against the author, not raw agreement; its students train on about 2,000 teacher labels, not 200 | raw agreement is inflated by negatives at low prevalence; 200 labels cannot separate "the method fails" from "too little data" (P1) |
+| 2026-10-23 | `pools.yaml` v1: exact hash and assignment order; test-only companies drawn at random under constraints (none with > 10% of volume, none with uncertain domain fit); later-period cut at the 85th percentile of in-domain thread starts; frozen at the first sample | decided before any text is seen; a random draw prevents cherry-picking; test-only companies cannot be inspected, so their fit must not be in doubt; a random date could empty the later period or starve training (P1) |
+| 2026-10-23 | D3 adds a learning curve (500–4,000 teacher labels, 3 subset seeds); a rule fixed in advance sets teacher volume | nearly free once C2 exists; sets the C2 volume and prices the "cut to 2,000" fallback (P2) |
+| 2026-10-23 | Add Spike S7 (offline controlled company shift, UK grocers → AmazonHelp) after D5; E9 becomes a controlled-shift demonstration if S7 shows a measurable drop, otherwise it stays a rehearsal; milestone report 2 (E12) carries the headline numbers | the 2017 data has no real feedback, so the loop could not otherwise show a measured improvement (P3) |
+| 2026-10-23 | Principle 11 refined: a controlled-shift effect may be reported when measured on human labels with paired intervals and with the construction stated; it is still not evidence about real agent feedback | P3 |
+| 2026-10-23 | The teacher labels the train and simulation pools (dev only for validation); only simulation-pool threads are replayed; replay conversations reach training only through Path A (`source = replay`) and are excluded from the replay evaluation of models trained on them | resolves a v3 contradiction: simulated agents needed teacher labels on the simulation pool, and Path A replay output was a training candidate while the simulation pool was "never for training" |
+| 2026-10-23 | S1b moved off the critical path: after S2a, before E4 | S1b blocks only E4–E8, and each of its checks already has both outcomes decided |
+| 2026-10-23 | Phase 0 extended to Oct 27 (A + S2a); phase 1 is Oct 27 – Nov 5 | S2a (2-day time box) moved into phase 0 |
+| 2026-10-30 | DOC1 / v3.2: outer-fold isolation covers calibration, thresholds and disabled labels; shared candidate/cutoff/top-3 policy; S1b T15 precedes D1/D4 completion | calibration-only cross-fitting does not isolate threshold selection; offline shown metrics must match the pinned UI policy |
+| 2026-10-30 | Feedback targets carry per-label masks, exact-prefix evidence and annotation scope; immutable conversation revisions track reopen and late events | absent/removed labels are not negatives; final labels cannot label earlier prefixes; inferred attribution is not ground truth |
+| 2026-10-30 | Move the access guard from D1 to B0 before sampling/construction; build sealed label-free indexes before freeze; later audits return candidate exclusions without opening frozen files | resolves C3's pre-D1 test-access conflict while preserving milestone-only frozen-test reads and fixed pool rules |
+| 2026-10-30 | Promote/rollback complete immutable inference bundles; atomic activation, per-request pinning and bundle/question-aware cache | weights alone do not identify predictions; a mapping/calibration/config mismatch must not survive rollback |
+| 2026-10-30 | Commit webhook event and work before ACK; leased Postgres workers, bounded retries, revision checks and idempotent derived writes | delivery de-duplication alone does not recover crashes or protect against stale workers; no new broker needed |
+| 2026-10-30 | M2 defaults to suggestion-only; automatic writes require G1 verification of server-side atomic preconditions | read-then-write and local locks cannot prevent concurrent human-assignment overwrite; no Chatwoot changes |
 
 **Superseded** (kept for history):
+- v3.1's guard first implemented in D1, and C3 opening labeled test data for leakage checks (B0 and pre-freeze sealed indexes)
+- v3.1's S1b blocking only E4–E8 (T15 also blocks D1/D4 display parity)
+- v3.1's read-before-write as sufficient for M2's no-override guarantee (verified atomic preconditions or suggestion-only)
 - "2% label-suggestion holdout" (replaced 2026-10-21)
 - "MIL as the M1 variant" (replaced 2026-10-21)
 - "all later services reserved as Compose profiles" (replaced by reserved names only)
@@ -90,3 +114,8 @@ Every read of a frozen test set is logged here (the D1 guard appends a line). A 
 - v2's "Twitter training labels only if the gap exceeds 30 points" (teacher labels by default; R2 H2)
 - v2's `abstained` field (R2 M6)
 - v2's "small real deployment on the author's site" (now optional H8)
+- v3's "Spike 2 in phase 1, with `tfidf_lr` on Bitext only and no student trained on teacher labels" (replaced by S2a/S2b; P1)
+- v3's "the teacher labels train-pool text only" (now train and simulation pools)
+- v3's "the simulation pool is never used for training" (now only through the feedback loop)
+- v3's "E9 is always a pipeline rehearsal" (now conditional on S7; P3)
+- v3's "phase 0 = A + S1b, Oct 21–24"
