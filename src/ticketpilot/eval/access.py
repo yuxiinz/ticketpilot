@@ -258,6 +258,11 @@ class BuildSession:
         self._dir = guard._dataset_dir(identity)
         self._closed = False
 
+    @property
+    def identity(self) -> DatasetIdentity:
+        """The protected dataset version this session builds."""
+        return self._identity
+
     def _check_open(self, operation: AccessOperation) -> None:
         if self._closed:
             raise self._guard._deny(operation, "build session is closed", self._identity)
