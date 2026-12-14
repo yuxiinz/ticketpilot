@@ -1,12 +1,8 @@
 """Data, spike logs, model weights and secrets never enter git (AGENTS.md "Never")."""
 
-import shutil
-import subprocess
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 import pytest
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 FORBIDDEN_DIRS = ("data", "mlruns", "artifacts")
 FORBIDDEN_SUFFIXES = (".parquet", ".onnx", ".safetensors", ".pt", ".bin")
@@ -60,18 +56,6 @@ def test_allowed_paths_pass(path: str) -> None:
     assert forbidden_reason(path) is None
 
 
-def committable_paths() -> list[str]:
-    """Tracked files plus untracked files that `git add -A` would pick up."""
-    result = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-    )
-    return [p for p in result.stdout.decode("utf-8").split("\0") if p]
-
-
-@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
-def test_no_forbidden_files_are_committable() -> None:
-    offenders = {path: reason for path in committable_paths() if (reason := forbidden_reason(path))}
+def test_no_forbidden_files_are_committable(committable_paths: list[str]) -> None:
+    offenders = {path: reason for path in committable_paths if (reason := forbidden_reason(path))}
     assert not offenders, f"check .gitignore: {offenders}"

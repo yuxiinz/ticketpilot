@@ -10,6 +10,8 @@ artifacts/
 
 # raw spike recordings (contain tokens; redacted fixtures live in tests/fixtures/)
 spikes/**/logs/
+# Spike 1 stub server: local only (its default key matches the spike's .env)
+spikes/s1-integration/stub/
 
 # course materials and other reference PDFs at the root
 /*.pdf

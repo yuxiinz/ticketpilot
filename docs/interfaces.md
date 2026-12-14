@@ -2,7 +2,9 @@
 
 Typed versions live in `src/ticketpilot/contracts/` (pydantic). Change this document, the model and the contract tests in the same commit. Chatwoot-facing contracts are in [chatwoot-integration.md](chatwoot-integration.md). Their test fixtures are **redacted** copies of Spike 1 recordings in `tests/fixtures/chatwoot/`, pinned by SHA-256 in `tests/fixtures/chatwoot/MANIFEST`.
 
-The repository is currently at the design/spike stage. DOC1 specifies the contracts below for implementation in B0, C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
+The S1 decision API contract is implemented in `contracts/systemone.py` (A2): request models forbid unrecorded fields, with an optional label `description` as the one allowed unrecorded shape (S1b T13), and the contract tests also validate the JSON examples in chatwoot-integration.md. The fixtures are regenerated only by `scripts/redact_spike1_fixtures.py` from the hash-checked local Spike 1 log.
+
+The repository is otherwise at the design/spike stage: DOC1 specifies the contracts below for implementation in B0, C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
 
 ## 1. Text and model output
 

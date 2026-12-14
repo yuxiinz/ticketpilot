@@ -77,6 +77,7 @@ ticketpilot/
 ├── data/              # local data zones (git-ignored)
 ├── docs/
 ├── infra/             # docker-compose (Chatwoot v4.19.0 CE + TicketPilot), setup scripts
+├── scripts/           # developer tools (e.g. Spike 1 fixture redaction)
 ├── spikes/            # time-boxed experiments and their results (raw logs git-ignored)
 ├── src/ticketpilot/
 │   ├── contracts/     # pydantic models for every interface
