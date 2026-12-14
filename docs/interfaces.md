@@ -95,6 +95,36 @@ account_labels:
     description: null
 ```
 
+The repository holds a provisional **v0** (A4): the five starting candidates of data.md §2, name-only, with no intents yet. S2a revises it, B4 adds intents, and S2b freezes it. Label names are matched exactly, so a label Chatwoot sends that is not a key here is unmapped.
+
+### `configs/priority_rules.yaml`
+```yaml
+version: 1
+default: medium                  # used when no rule matches, and on internal error
+confidence: 0.5                  # required on the wire; ignored by Chatwoot's UI
+rules:                           # in order; the first rule with a matching phrase wins
+  - choice: urgent
+    phrases: [outage, "is down", hacked, fraud, ...]
+  - choice: high
+    phrases: ["charged twice", refund, "never arrived", ...]
+  - choice: low
+    phrases: [feedback, thanks, ...]
+```
+- Phrases match whole words, case-insensitively, in the customer's turns of the normalized transcript.
+- A choice that the request does not offer falls back to `default`. If `default` is not offered either, the first offered option is used.
+- The rubric is written in the file's header.
+
+### `tp-api` keyword baseline (A4)
+
+Until E1 loads inference bundles, `tp-api` answers label questions with the phase-0 `keyword` family and reports `model: ticketpilot-m1@keyword`.
+- **Matching:** a mapped label scores the number of whole-word, case-insensitive matches of its name in the customer's turns (`raw_score`). `_`, `-` and spaces in a name are equivalent, and a plural `s`/`es` is accepted.
+- **Returned score:** `hits / (hits + 1)`, so one hit reaches Chatwoot's 0.5 cutoff. It is a ranking score, not a calibrated probability.
+- **Environment:**
+  - `TP_API_TOKEN` (required): the S1 bearer token.
+  - `TP_LABEL_MAPPING` and `TP_PRIORITY_RULES`: override the repository configs.
+- **Metrics:** `tp_api_requests_total{outcome}`, `tp_api_contract_errors_total`, `tp_api_condition_rejected_total`, `tp_api_internal_errors_total`, `tp_api_unmapped_labels_total{label}`, `tp_api_zero_suggestion_requests_total`, `tp_api_stage_seconds{stage}`.
+- **Not in A4:** prediction logging (E3).
+
 ### `configs/teacher.yaml`
 ```yaml
 model: <hosted LLM id>

@@ -1,0 +1,23 @@
+# Heuristic priority (v1), reported as a heuristic, not a model (architecture §4).
+# Rubric, aligned with the criteria Chatwoot v4.19.0 sends with the priority question:
+#   urgent: blocked now with serious impact (outage, security issue, fraud, data loss, emergency)
+#   high:   a significant problem with the customer's money or order that needs attention soon
+#   low:    feedback or thanks that can wait
+#   medium: everything else (the default)
+# Rules are checked in order on the customer's turns of the normalized (masked, lowercased for
+# matching) transcript; the first rule with a matching phrase wins. Phrases match whole words.
+# Intent-based rules are added once intents exist (B4). The UI ignores `confidence` (Spike 1).
+version: 1
+default: medium
+confidence: 0.5
+rules:
+  - choice: urgent
+    phrases: [outage, "is down", "are down", hacked, fraud, "security breach", "data loss",
+              "lost all my data", emergency, urgent, asap]
+  - choice: high
+    phrases: ["charged twice", "double charged", overcharged, "payment failed",
+              "payment declined", declined, refund, "never arrived", "hasn't arrived",
+              "has not arrived", missing, "wrong item", damaged, "can't log in",
+              "cannot log in", "locked out"]
+  - choice: low
+    phrases: [feedback, suggestion, "just wanted to say", "thank you", thanks]

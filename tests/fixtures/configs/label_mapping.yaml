@@ -1,0 +1,15 @@
+# Test mapping: the Spike 1 account labels except `bug`, which is therefore unmapped.
+version: 99
+account_labels:
+  billing:
+    intents: [payment_issue]
+    description: null
+  refund:
+    intents: [get_refund]
+    description: null
+  shipping:
+    intents: []
+    description: null
+  product_availability:
+    intents: []
+    description: Whether an item is in stock

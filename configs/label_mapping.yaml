@@ -1,0 +1,22 @@
+# Business labels the model answers for, and the intents that define them (data.md §2).
+# Provisional v0 for the walking skeleton (A4/A5): the starting candidates of data.md §2,
+# name-only, with no intents yet. S2a revises the label set, B4 adds the intents from
+# configs/taxonomy.yaml, and S2b freezes it. Labels Chatwoot asks about that are not listed
+# here are answered with 0 and counted as unmapped.
+version: 0
+account_labels:
+  order:
+    intents: []
+    description: null
+  shipping:
+    intents: []
+    description: null
+  refund:
+    intents: []
+    description: null
+  billing:
+    intents: []
+    description: null
+  account:
+    intents: []
+    description: null
