@@ -88,7 +88,12 @@ def capture(tree: Path, out: Path) -> None:
     (out / "status.txt").write_text(status)
 
 
+STOP = []  # set after a usage-limit error: no new run starts (added after attempt 1)
+
+
 def run_one(spec: dict, prompt: str, tools: str = TOOLS) -> dict:
+    if STOP:
+        return {"exit_code": "not started (usage limit)"}
     out = LOGS / "runs" / spec["run_id"]
     out.mkdir(parents=True, exist_ok=True)
     tree = prepare(spec["condition"])
@@ -119,6 +124,10 @@ def run_one(spec: dict, prompt: str, tools: str = TOOLS) -> dict:
             meta["result"] = {k: event.get(k) for k in (
                 "is_error", "num_turns", "total_cost_usd", "duration_ms", "result",
             )}
+    if "limit" in str((meta.get("result") or {}).get("result", "")) and (
+        meta.get("result") or {}
+    ).get("is_error"):
+        STOP.append(spec["run_id"])
     capture(tree, out)
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
     return meta
@@ -155,7 +164,7 @@ def main(mode: str) -> None:
         order_file.write_text(json.dumps(specs, indent=2))
     todo = [s for s in specs if s["run_id"] not in done]
     tasks = {t: (SPIKE / "tasks" / f"{t}.md").read_text() for t in ("T1", "T2")}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=int(os.environ.get("S8_WORKERS", "2"))) as pool:
         futures = {pool.submit(run_one, s, tasks[s["task"]]): s for s in todo}
         for future in concurrent.futures.as_completed(futures):
             spec = futures[future]

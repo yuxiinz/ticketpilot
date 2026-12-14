@@ -23,7 +23,7 @@ Dates above are the original targets, not completion claims. DOC1 changes depend
 - [x] B0 access guard (2026-12-14): `eval/access.py` build/freeze, audit and `--milestone` report modes; sealed indexes; append-only access ledger and freeze registry under `data/audit/`; test-read rows written here before any read
 - [ ] Milestone A (A0 done 2026-12-14: public GitHub repository `yuxiinz/ticketpilot`; A1 done 2026-12-14: `make test` and CI pass; A2 done 2026-12-14: S1 contract, redacted Spike 1 fixtures, secret scan; A3 done 2026-12-14: shared normalization, masks, hashes, `full_truncated`; A4 done 2026-12-14: tp-api S1 endpoint with keyword baseline, heuristic priority, 422 for conditions, fail-safe zeros)
 - [ ] Spike S1b
-- [ ] Spike S8: instruction ablation (pre-registered 2026-12-14; not run)
+- [x] Spike S8: instruction ablation (run 2026-12-14; rule keeps B, domain-only; applying it to `AGENTS.md` is pending the author's approval)
 
 ## Test-set reads
 

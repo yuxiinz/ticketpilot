@@ -27,6 +27,8 @@ def audit(run: Path) -> dict:
         except json.JSONDecodeError:
             continue
         message = event.get("message") or {}
+        if not isinstance(message, dict):  # some events carry a plain-text message
+            continue
         for block in message.get("content") or []:
             if not isinstance(block, dict):
                 continue
