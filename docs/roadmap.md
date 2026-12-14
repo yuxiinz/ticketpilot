@@ -20,7 +20,7 @@ Dates above are the original targets, not completion claims. DOC1 changes depend
 - [x] Spike S1: integration verified on Chatwoot v4.19.0 CE
 - [ ] Spike S2a
 - [ ] B0 access guard (before S2a and test-artifact construction)
-- [ ] Milestone A (A0: local repository created 2026-10-23; GitHub remote pending)
+- [ ] Milestone A (A0 done 2026-12-14: public GitHub repository `yuxiinz/ticketpilot`; A1 done 2026-12-14: `make test` and CI pass)
 - [ ] Spike S1b
 
 ## Test-set reads
@@ -98,6 +98,7 @@ Every read of a frozen test set is logged here by the B0 guard, reused by D1. Th
 | 2026-10-30 | Promote/rollback complete immutable inference bundles; atomic activation, per-request pinning and bundle/question-aware cache | weights alone do not identify predictions; a mapping/calibration/config mismatch must not survive rollback |
 | 2026-10-30 | Commit webhook event and work before ACK; leased Postgres workers, bounded retries, revision checks and idempotent derived writes | delivery de-duplication alone does not recover crashes or protect against stale workers; no new broker needed |
 | 2026-10-30 | M2 defaults to suggestion-only; automatic writes require G1 verification of server-side atomic preconditions | read-then-write and local locks cannot prevent concurrent human-assignment overwrite; no Chatwoot changes |
+| 2026-12-14 | The GitHub repository is public, not private as A0 first planned | portfolio project meant to be shown; data, spike logs, weights and secrets stay out of git through `.gitignore` and a repository-hygiene test |
 
 **Superseded** (kept for history):
 - v3.1's guard first implemented in D1, and C3 opening labeled test data for leakage checks (B0 and pre-freeze sealed indexes)

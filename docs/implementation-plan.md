@@ -18,7 +18,7 @@ DOC1 specifies future contracts; it does not complete their implementation tasks
 
 | ID | Task | Read first | Done when |
 |---|---|---|---|
-| A0 | `git init`; update `.gitignore` (root PDFs, `spikes/**/logs/`); private GitHub repo | AGENTS.md | first commit pushed; no data, logs or secrets tracked |
+| A0 | `git init`; update `.gitignore` (root PDFs, `spikes/**/logs/`); public GitHub repo | AGENTS.md | first commit pushed; no data, logs or secrets tracked |
 | A1 | Tooling: `pyproject.toml` (Python 3.11), ruff, pytest, `Makefile` (`test`, `lint`, `up`, `setup-chatwoot`), GitHub Actions; packages in the planned layout with a README each (no placeholder services) | AGENTS.md, README | `make test` and CI pass |
 | A2 | `contracts/systemone.py`; a redaction script that copies Spike 1 recordings into `tests/fixtures/chatwoot/` with tokens removed and SHA-256 pinned; contract tests | chatwoot-integration S1 | fixtures parse; no token strings in the repository (test); example responses validate |
 | A3 | `text/`: normalization, masks, `raw_hash`, `conversation_key` (first three messages), `full_truncated` view | interfaces §1 | unit tests incl. masking collisions and the 20-message window |
