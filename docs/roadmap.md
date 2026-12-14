@@ -5,9 +5,9 @@ Single developer, part-time, with coding agents. Deadlines are tied to **scope**
 | Phase | Target | Milestones | Deliverable |
 |---|---|---|---|
 | 0 | Oct 21–27 | A, B0, S2a | Chatwoot v4.19.0 shows suggestions from TicketPilot (keyword baseline); one-command setup; access guard before sampling; S2a feasibility decision |
-| 1 | Oct 27 – Nov 5 | B (remaining tasks incl. S2b), C, D, S1b T15 | Spark pipelines and sealed leakage indexes; human dev/frozen test sets; teacher data; family comparisons with fold-isolated decision policies; learning curve; display parity; milestone report 1 |
+| 1 | Oct 27 – Nov 5 | B (remaining tasks incl. S2b), C, D, S1b T15 | Spark pipelines and sealed leakage indexes; reference-labeled dev/frozen test sets; teacher data; family comparisons with fold-isolated decision policies; learning curve; display parity; milestone report 1 |
 | 2 | Nov | remaining S1b checks (before E4), E, S7 | Complete-bundle registry/gate; serving envelope; recoverable feedback loop with masked targets and revisions; replay; S7 and retraining demonstration or rehearsal; milestone report 2 |
-| 3 | Nov – Dec 9 | G | Routing proposals (automatic writes only if conditional API verified); Help Center-grounded drafts with human review; Big Data final presentation |
+| 3 | Nov – Dec 9 | G | Routing proposals (automatic writes only if conditional API verified); Help Center-grounded drafts with panel review; Big Data final presentation |
 | — | after | H | Optional experiments, including a real deployment if a suitable account appears |
 
 Dates above are the original targets, not completion claims. DOC1 changes dependencies; unfinished work is tracked below rather than marked complete because a target date passed.
@@ -16,6 +16,7 @@ Dates above are the original targets, not completion claims. DOC1 changes depend
 
 - [x] Design v1 → review 1 → design v2 → review 2 → design v3 → design v3.1 (author proposals P1–P3)
 - [x] Design v3.2 / DOC1: evaluation, feedback, access, release, recovery and routing contracts aligned (2026-10-30; documentation only)
+- [x] Design v3.3 / DOC2: no human annotation; an independent two-LLM reference panel labels dev, test and the priority set (2026-12-14; documentation only)
 - [x] Raw data in place (Twitter, Bitext)
 - [x] Spike S1: integration verified on Chatwoot v4.19.0 CE
 - [ ] Spike S2a
@@ -120,3 +121,4 @@ Every read of a frozen test set is logged here by the B0 guard, reused by D1. Th
 - v3's "the simulation pool is never used for training" (now only through the feedback loop)
 - v3's "E9 is always a pipeline rehearsal" (now conditional on S7; P3)
 - v3's "phase 0 = A + S1b, Oct 21–24"
+| 2026-12-14 | DOC2 / v3.3: no human annotation. Dev, frozen test and the priority set are labeled by an independent reference panel: two LLMs from different providers, neither the teacher's model, labeling blind to each other; per-label consensus, disagreements masked as unknown. S2a/S2b validate the teacher against the panel with unchanged thresholds; S2b measures inter-model agreement instead of human κ; E11's human priority set and S5's human review become panel-labeled; S7's claim rule uses reference labels. Supersedes the 2026-10-21 decisions on double labeling (R1 #6), the blind human-labeled test set (R1 #2) and the second annotator (R2 H6) | human labeling was the slowest and least certain part of phases 0–1 for a single author; the panel is reproducible and costs a few dollars. Cost: metrics become agreement with LLM references, not accuracy against ground truth; shared LLM errors are invisible and agreed-only scoring favors easier items. README states this; panel agreement and masked share are reported with every result. An optional small human audit of the panel stays possible later (H) |

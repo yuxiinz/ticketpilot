@@ -133,8 +133,22 @@ prompt_file: configs/prompts/teacher_v0.txt
 pools: [train, simulation]         # train → training data; simulation → simulated-agent labels only
 validation_pool: dev               # validation runs only; output goes to eval reports, never to labeled/twitter_teacher
 max_items: 4000
-acceptance: { min_precision: 0.85, min_recall: 0.60 }   # per label, on dev
+acceptance: { min_precision: 0.85, min_recall: 0.60 }   # per label, on dev, against agreed reference labels
 ```
+
+### `configs/reference.yaml` (DOC2)
+```yaml
+models:                            # exactly two, from two different providers; neither may equal teacher.yaml's model
+  - { id: <hosted LLM id>, provider: <name> }
+  - { id: <hosted LLM id>, provider: <name> }
+guide_version: 0
+prompt_file: configs/prompts/reference_v0.txt   # separate from the teacher prompt
+temperature: 0
+sets: [dev, test, priority]        # test only in B0 build mode, before freeze
+consensus: unanimous               # per label: agree → label; disagree → masked (unknown)
+insufficient_info: any             # either member says insufficient → excluded from precision
+```
+The job refuses to run if a panel model equals the teacher's model or both members share a provider.
 
 ### `configs/m1_triage.yaml`
 ```yaml
@@ -197,26 +211,26 @@ Test partitions are physically separated from ordinary train/dev readers. B0 pro
 
 `LeakageIndexManifest`: dataset/build ID, protected membership digest, data/config/code hashes, normalizer and fixed encoder revision, index checksums, freeze time. Internal entries contain protected item/thread identifiers, duplicate fingerprints and, for selected evaluation prefixes, audit embeddings. They contain no labels and are not exported to training or evaluation callers. `LeakageAuditResult` exposes only candidate-side exclusion IDs, reason codes, aggregate counts and index/config hashes; no matched test IDs, text, labels, vectors or per-pair similarities. Missing/mismatched indexes fail closed; the auditor cannot reconstruct them from frozen files or raw copies.
 
-### `labeled/twitter_{dev|test}/v{N}` (human)
+### `labeled/twitter_{dev|test}/v{N}` (reference panel)
 | Column | Notes |
 |---|---|
 | `item_id` | `<thread_id>:<prefix_len>` |
 | `thread_id`, `company`, `in_domain` | bootstrap unit and slices |
 | `prefix_text` | transcript at the decision point (ends with a customer turn) |
-| `labels` | business labels that apply (may be empty) |
+| `labels` | business labels both panel members assign (may be empty) |
 | `none_applies` | bool |
-| `insufficient_info` | bool |
-| `annotator`, `second_annotator`, `adjudicated` | provenance |
-| `guide_version` | |
-| `assessed_labels`, `annotation_scope` | labels actually assessed for this exact prefix; scope ∈ complete, partial; complete requires all declared labels assessed |
+| `insufficient_info` | bool; true if either member says so |
+| `panel_models`, `panel_responses` | provenance: both model IDs and each member's raw labels |
+| `prompt_hash`, `guide_version` | |
+| `assessed_labels`, `annotation_scope` | labels on which the members agree for this exact prefix; scope ∈ complete, partial; complete requires agreement on all declared labels |
 
 ### `labeled/twitter_teacher/v{N}`
-Same label columns as the human sets, plus `pool` ∈ {train, simulation}, `teacher_model`, `prompt_hash`, `guide_version`, `raw_response`. Simulation rows are used only as simulated-agent labels (E8).
+Same label columns as the reference sets (without `panel_*`), plus `pool` ∈ {train, simulation}, `teacher_model`, `prompt_hash`, `guide_version`, `raw_response`. Simulation rows are used only as simulated-agent labels (E8).
 
 ### `features/m1_multilabel/v{N}`
 `item_id`, `thread_id`, `prefix_hash`, `text`, `targets` (map business label → 0/1), `target_mask` (same keys → bool), `target_evidence` (per-label kind, source record, guide/mapping version and decision cutoff), `annotation_scope` ∈ {complete, partial}, `source` ∈ {bitext, teacher, replay, production}, `feedback_revision_id` (required for replay/production), `is_out_of_scope` (bool or null), `weight` (per-label), `pool`.
 
-`target_mask[label] = false` means unknown: its stored target is a serialization placeholder, ignored by loss, label metrics and negative counts. Evidence kinds are `mapped`, `human`, `teacher`, `observed_weak`; inferred suggestion outcomes are not evidence kinds. Complete scope requires all labels known; `is_out_of_scope = true` requires complete scope and all-negative targets, and is null for partial scope. Drop rows with no eligible targets. Bitext targets follow the versioned mapping; an intent that maps to a label is never a negative for it. Failed teacher-validation labels are masked unless separate eligible evidence exists. Replay means finalized simulation-pool conversations from Path A; evidence must refer to the exact replayed prefix, never a later teacher-labeled prefix.
+`target_mask[label] = false` means unknown: its stored target is a serialization placeholder, ignored by loss, label metrics and negative counts. Evidence kinds are `mapped`, `reference`, `teacher`, `observed_weak`; inferred suggestion outcomes are not evidence kinds. Complete scope requires all labels known; `is_out_of_scope = true` requires complete scope and all-negative targets, and is null for partial scope. Drop rows with no eligible targets. Bitext targets follow the versioned mapping; an intent that maps to a label is never a negative for it. Failed teacher-validation labels are masked unless separate eligible evidence exists. Replay means finalized simulation-pool conversations from Path A; evidence must refer to the exact replayed prefix, never a later teacher-labeled prefix.
 
 ## 4. Operational tables (Postgres `tp`)
 
@@ -252,7 +266,7 @@ The zero-suggestion rate is computed per `request_id` (no label question with `r
 ### `labeled_conversation` (observed)
 `id`, `account_id`, `conversation_id`, `revision` (unique with account/conversation), `supersedes_id`, `finalized_at`, `finalization_reason`, `source_event_ids`, `final_labels`, `final_priority`, `team_id`, `transcript` (normalized), `decisions` (list of `FeedbackDecision`), `label_source` (jsonb: label → {source ∈ accepted_inferred | added_independently | automation | unknown, confidence}), `pool`, `source_thread_id` (required for replay). Snapshots are immutable; current eligibility lives in `conversation_state`.
 
-`FeedbackDecision`: `decision_id`, `label`, `action` ∈ {added, removed, assessed}, `event_at`, `message_cutoff`, `prefix_hash`, `prefix_text`, `reconstruction_status` ∈ {exact, uncertain}, `evidence_kind`, `evidence_ref`, `assessed_targets` (label → 0/1, only explicitly assessed labels), `annotation_scope`, `attribution` (optional inferred source/confidence/outcome reference for this decision). Unknown timestamps/cutoffs are nullable and require uncertain status. A list preserves repeated add/remove decisions; final labels never overwrite their history. The revision-level `label_source` is a summary, not a substitute for decision-level attribution. Only exact, eligible evidence generates training targets. Explicit negative assessment requires human/validated-teacher evidence; removal alone does not prove a request was never raised.
+`FeedbackDecision`: `decision_id`, `label`, `action` ∈ {added, removed, assessed}, `event_at`, `message_cutoff`, `prefix_hash`, `prefix_text`, `reconstruction_status` ∈ {exact, uncertain}, `evidence_kind`, `evidence_ref`, `assessed_targets` (label → 0/1, only explicitly assessed labels), `annotation_scope`, `attribution` (optional inferred source/confidence/outcome reference for this decision). Unknown timestamps/cutoffs are nullable and require uncertain status. A list preserves repeated add/remove decisions; final labels never overwrite their history. The revision-level `label_source` is a summary, not a substitute for decision-level attribution. Only exact, eligible evidence generates training targets. Explicit negative assessment requires reference/validated-teacher evidence; removal alone does not prove a request was never raised.
 
 ### `suggestion_outcome` (inferred)
 `id`, `prediction_id`, `conversation_id`, `match_type` ∈ {time_window, time_window_hash_checked}, `match_confidence`, `label_name`, `outcome` ∈ {accepted_inferred, added_independently, automation, unknown}, `decided_at`.

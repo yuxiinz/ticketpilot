@@ -6,13 +6,13 @@ Time-boxed experiments that decide open design questions before code is written 
 |---|---|---|---|
 | S1 | Does Chatwoot v4.19.0 CE call our endpoints, and what exactly does it send? | **done** ([results](../spikes/s1-integration/RESULTS.md)) | everything |
 | S1b | Can display behavior, feedback attribution and replay be verified? | after S2a; T15 before D1/D4 completion, rest before E4 | display policy; Path B, `label_source`, replay driver |
-| S2a | Does a student trained on teacher labels beat a training-free baseline on real in-domain conversations, and is the label set workable? | **next** (phase 0) | B2, B4, milestones C and D |
-| S2b | How well do two humans agree, which labels pass teacher validation, and which label set and company list are frozen? | phase 1, after B4 | C1, C2 |
+| S2a | Does a student trained on teacher labels beat a training-free baseline on real in-domain conversations (against reference-panel labels), and is the label set workable? | **next** (phase 0) | B2, B4, milestones C and D |
+| S2b | How well do the two reference-panel models agree, which labels pass teacher validation, and which label set and company list are frozen? | phase 1, after B4 | C1, C2 |
 | S3 | What operating point is achievable, and how wide are dev intervals? | in D4, on the full dev set | calibration, gate δ check |
 | S4 | Does CPU serving meet the fixed latency target? | phase 1 (3 cells), phase 2 (full) | serving design |
-| S5 | Does retrieval over Help Center articles improve drafts over the base model? | before phase 3 | M3 design, SFT decision |
+| S5 | Does retrieval over Help Center articles improve drafts over the base model (judged by the reference panel)? | before phase 3 | M3 design, SFT decision |
 | S6 | Does a learned router beat the configured mapping in a simulation that models what the mapping cannot? | before phase 3 | M2 design |
-| S7 | Does a constructed company shift degrade M1 measurably on human labels, and how many labels does retraining need to recover? | phase 2, after D5 | E9 |
+| S7 | Does a constructed company shift degrade M1 measurably on reference labels, and how many labels does retraining need to recover? | phase 2, after D5 | E9 |
 
 Not every decision needs a spike. The following were settled by design, without an experiment:
 - evaluation layers and the non-inferiority gate;
@@ -58,18 +58,16 @@ Outcome: S1, S2 and S3 work with no Chatwoot code changes. Findings that changed
 
 ## S2a: Model feasibility (phase 0)
 
-**Question.** Before the data engineering of milestone B, does the core claim hold on a small sample? Specifically: does a student trained on teacher labels beat `zero_shot` on real in-domain conversations, is the teacher close enough to a human, and does the label set cover the requests? (In v3, Spike 2 validated the teacher and human agreement but never trained on teacher labels, so the distillation claim would first have been tested in D2/D3, after the Spark pipelines were built.)
+**Question.** Before the data engineering of milestone B, does the core claim hold on a small sample? Specifically: does a student trained on teacher labels beat `zero_shot` on real in-domain conversations, does the teacher agree well enough with the reference panel, and does the label set cover the requests? (In v3, Spike 2 validated the teacher but never trained on teacher labels, so the distillation claim would first have been tested in D2/D3, after the Spark pipelines were built.) Since DOC2 there is no human annotation: the reference is the LLM panel of [data.md](data.md) §3, and every result is agreement with that panel.
 
 **Tools and time box.** pandas and a notebook in `spikes/s2a-feasibility/`; nothing in `src/` depends on it. The notebook uses B0's common access boundary. Time box: 2 days after prerequisites.
 
 **Prerequisites (all before the first sample is drawn):**
 1. `configs/pools.yaml` v1 written with the rules in [data.md](data.md) §5 (test-only companies drawn, later-period cut computed from timestamps only), then **frozen**. The assignment is computed in pandas with the exact hash in [interfaces.md](interfaces.md) §2; B2 must reproduce it.
 2. Candidate in-domain company list ([data.md](data.md) §1).
-3. Taxonomy, label mapping and annotation guide v0; teacher prompt v0.
+3. Taxonomy, label mapping and annotation guide v0; teacher prompt v0; panel prompt v0 and `configs/reference.yaml` (panel models from two providers, neither the teacher's model).
 4. Model choices fixed before any result is seen: the `zero_shot` NLI model, the encoder, and the training recipe in step 5.
 5. B0 build/audit guard ready; duplicate-check config fixed before processing test text. Sampling must pass thread and configured duplicate checks; a spike is not exempt from leakage isolation.
-
-No second annotator is needed; agreement is measured in S2b.
 
 **Procedure**
 1. Parse the full Twitter file as CSV through the restricted build path and build threads/prefixes with the rules in [data.md](data.md) §3 and §5. Development receives only permitted train/dev candidates and audit summaries, never test records.
@@ -77,27 +75,27 @@ No second annotator is needed; agreement is measured in S2b.
    - 120 prefixes from in-domain threads: at most 30 from AmazonHelp, the rest in proportion to thread counts over the other in-domain companies;
    - 30 prefixes from out-of-domain threads;
    - one prefix per thread. Test-only companies are never sampled, because all their threads are in test.
-3. The author labels E **blind**, before any teacher or model output exists.
+3. The **reference panel** labels E, each member independently, before any teacher or model output exists. Consensus follows [data.md](data.md) §3: disagreements are masked.
 4. **Training sample T** (train pool): about 2,000 prefixes, in-domain plus about 15% out-of-domain, labeled by the teacher. The teacher also labels E, for validation only.
 5. Models:
    - `zero_shot` (no training);
    - `tfidf_lr` (default regularization) and `encoder_multilabel` trained on T. The encoder uses the base model and `max_length` of `configs/m1_triage.yaml`, with early stopping on a 10% split of its own training data (teacher labels, never E) and at most 10 epochs;
    - `tfidf_lr` on Bitext only. This is recorded, not used as a rule; it shows what the Bitext data alone is worth.
 6. **Learning curve (coarse):** both trained families on nested random subsets of T with 250, 500, 1,000 and 2,000 prefixes, one seed. Used only for R3.
-7. Score on the 120 in-domain items of E against the author's labels. Items marked insufficient information are excluded and counted separately.
-   - Models that output scores: micro-AUPRC (all item–label pairs pooled); per-label AUPRC is descriptive.
+7. Score on the 120 in-domain items of E against the reference labels (agreed labels only). Items marked insufficient information are excluded and counted separately.
+   - Models that output scores: micro-AUPRC (all agreed item–label pairs pooled); per-label AUPRC is descriptive.
    - The teacher outputs labels, not scores: micro precision and recall, plotted as a point next to the models' precision–recall curves; per-label values are descriptive.
    - Out-of-domain items: the teacher's false-positive rate and the models' score distributions, descriptive.
    - Intervals: bootstrap over items (one prefix per thread, so items are threads), 2,000 resamples, paired for differences between models.
 
-**Measure:** coverage and per-label prevalence (in-domain); the share of prefixes with no label and with ≥ 2 labels; teacher precision and recall (micro and per label); micro-AUPRC per family; the learning curve; annotation throughput; teacher tokens and cost.
+**Measure:** coverage and per-label prevalence (in-domain, reference labels); the share of prefixes with no label and with ≥ 2 labels; panel agreement (inter-model κ, positive agreement, masked share) per label; teacher precision and recall (micro and per label); micro-AUPRC per family; the learning curve; teacher and panel tokens and cost.
 
 **Decision rules (applied in order)**
 
 | # | Measurement | Rule |
 |---|---|---|
-| R0 | In-domain coverage (author labels) < 50% | revise the label set from the most frequent uncovered requests before interpreting any model result; relabel E for the changed labels and re-run the teacher |
-| R1 | Teacher micro precision ≥ 0.85 and micro recall ≥ 0.60 against the author | the teacher is usable; go to R2. Otherwise revise the guide and prompt once (v1) from the disagreements and re-run the teacher on E; the author relabels only the labels whose definition changed. If it still fails, go to R4 |
+| R0 | In-domain coverage (reference labels) < 50% | revise the label set from the most frequent uncovered requests before interpreting any model result; re-run the panel on E for the changed labels and re-run the teacher |
+| R1 | Teacher micro precision ≥ 0.85 and micro recall ≥ 0.60 against the reference labels | the teacher is usable; go to R2. Otherwise revise the guide and both prompts once (v1) from the disagreements and re-run the panel and the teacher on E. If it still fails, go to R4 |
 | R2 | Lower bound of the paired 95% interval of micro-AUPRC (encoder − `zero_shot`) > 0 | distillation is viable; the plan proceeds |
 | R3 | R1 passed, R2 failed | if the curve is still rising (the 2,000 point exceeds the 1,000 point by ≥ 0.02 micro-AUPRC; a point estimate, since E is too small for a paired test here): C2 labels more (4,000 or more) and the plan proceeds. If the curve is flat, data volume is not the cause: record it as a risk; `zero_shot` may become the shipped model, which is a valid negative result |
 | R4 | R1 failed after the revision | if the failures concentrate in a few labels or companies: merge or drop those labels, or move those companies to the out-of-domain slice, and repeat steps 2–7 for the changed part on new dev-pool items. If the failure is broad: M1 trains on Bitext only and the domain gap is reported as the main result (dev data is never used for training) |
@@ -105,29 +103,29 @@ No second annotator is needed; agreement is measured in S2b.
 Raw agreement is not used. At a prevalence of 15%, answering "no" everywhere already agrees on 85% of item–label pairs.
 
 **Output:** `spikes/s2a-feasibility/RESULTS.md` (every number with its interval) and the decision in [roadmap.md](roadmap.md#decisions-log).
-- E's labels are stored under `data/labeled/twitter_dev/` with annotator and guide version. They join the dev set in C1, and are relabeled for any label whose definition changes later.
+- E's reference labels are stored under `data/labeled/twitter_dev/` with panel model IDs, prompt hash and guide version. They join the dev set in C1, and the panel re-labels any label whose definition changes later.
 - T's teacher labels may be imported into C2's dataset only if C2 uses the same prompt hash and guide version; otherwise they are discarded.
 - The thread IDs and pools of E and T are kept, so that B2's pool assignment can be checked against them.
 
-## S2b: Agreement and freeze (phase 1)
+## S2b: Panel agreement and freeze (phase 1)
 
-**Prerequisites:** S2a passed R1 (directly or after its revision); B4's labeling tool; a second annotator committed for 1–2 hours.
+**Prerequisites:** S2a passed R1 (directly or after its revision); B4's teacher and reference-labeling jobs.
 
 **Procedure**
-1. The second annotator labels 60–100 of E's in-domain items independently, without seeing the author's or the teacher's labels. Disagreements are adjudicated.
-2. Teacher precision and recall per label on E, against the adjudicated labels. Optionally, a local 7–8B model is compared as a cheaper teacher.
+1. Panel agreement per label on E (and on the full dev set after C1): inter-model κ, positive agreement and masked share.
+2. Teacher precision and recall per label on E, against the reference labels. Optionally, a local 7–8B model is compared as a cheaper teacher.
 3. Per-label acceptance is re-checked on the full dev set after C1, before C2 runs.
 
-**Measure:** κ and positive agreement per label, with bootstrap intervals; teacher precision and recall per label; the multi-request share (prefixes that raise requests for ≥ 2 labels); coverage per company.
+**Measure:** κ and positive agreement per label between the panel members, with bootstrap intervals; teacher precision and recall per label; the multi-request share (prefixes that raise requests for ≥ 2 labels); coverage per company.
 
 **Decision rules**
 
 | Measurement | Rule |
 |---|---|
-| κ < 0.6 for a label | rewrite or merge that label, then re-check on 30 new dev-pool items |
-| Teacher precision ≥ 0.85 and recall ≥ 0.6 for a label | that label is trained from teacher labels; otherwise from Bitext only (or a separate human-labeled **train-pool** batch if time allows), and the label is flagged |
+| Panel κ < 0.6 for a label | rewrite or merge that label, then re-check on 30 new dev-pool items. A label the two members cannot agree on is too vague to evaluate |
+| Teacher precision ≥ 0.85 and recall ≥ 0.6 for a label | that label is trained from teacher labels; otherwise from Bitext only, and the label is flagged |
 | Teacher fails for more than half of the labels | revise the prompt once if S2a did not already; if it still fails, M1 trains on Bitext only, and the domain gap is reported as the main result (dev data is never used for training) |
-| Test size n = ⌈30 / p_min⌉ > 500 (prevalence from S2a) | labels below the needed prevalence are reported descriptively only, or merged |
+| Test size n = ⌈30 / p_min⌉ > 500 (agreed-positive prevalence from S2a) | labels below the needed prevalence are reported descriptively only, or merged |
 | Multi-request share < 10% | no segmentation work in v1 |
 | In-domain company list | companies whose sampled coverage is far below the others are moved to the out-of-domain slice (this moves no thread between pools) |
 
@@ -140,7 +138,7 @@ Raw agreement is not used. At a prevalence of 15%, answering "no" everywhere alr
 **Decision rules:**
 - **Operating point.** Search configured threshold vectors for maximum coverage subject to each enabled label's lower 95% shown-precision bound being ≥ 0.8, with top-3 competition included. Search runs only inside fitting folds; insufficient support or undefined precision disables the label. Report held-out results separately from the fitting constraint.
 - **If that coverage is < 20% for most labels.** Add teacher-labeled data, or narrow the label set, before building more serving features.
-- **If the expected half-width of the gate's paired interval is > δ (0.05).** Enlarge dev, or relax δ and state it in the README.
+- **If the expected half-width of the gate's paired interval is > δ (0.05).** Enlarge dev with more reference-labeled items (cheap), or relax δ and state it in the README.
 
 ## S4: Serving envelope
 
@@ -155,7 +153,7 @@ Raw agreement is not used. At a prevalence of 15%, answering "no" everywhere alr
 
 ## S5: Grounded drafts (before phase 3)
 
-**Procedure:** 25 real-style cases with known answers in a small Help Center; base local LLM vs. base + retrieval; blind human review (correctness, completeness, actionability, unsupported claims).
+**Procedure:** 25 real-style cases with known answers in a small Help Center; base local LLM vs. base + retrieval; blind review by the two reference-panel models with randomized order (correctness, completeness, actionability, unsupported claims), reported as LLM judgment with inter-judge agreement. No human review (DOC2).
 **Decision rules:** retrieval is adopted if it improves correctness without raising unsupported claims. SFT is considered only if errors are about style or format rather than missing knowledge.
 
 ## S6: Routing (before phase 3)
@@ -171,14 +169,14 @@ Raw agreement is not used. At a prevalence of 15%, answering "no" everywhere alr
 
 ## S7: Controlled company shift (phase 2)
 
-**Question.** The public 2017 data contains no real agent feedback, so a retraining cycle driven by simulated feedback cannot show that a model improved. A constructed shift can, if its effect is measured on human labels. Does a model trained only on UK grocery retailers lose measurable quality on Amazon conversations, and how many Amazon labels does retraining need to recover?
+**Question.** The public 2017 data contains no real agent feedback, so a retraining cycle driven by simulated feedback cannot show that a model improved. A constructed shift can, if its effect is measured on reference labels that the loop did not produce. Does a model trained only on UK grocery retailers lose measurable quality on Amazon conversations, and how many Amazon labels does retraining need to recover?
 
 **When:** offline, after D5. Its result decides what E9 is.
 
 **Prerequisites**
 - Source companies: the UK grocers Tesco, sainsburys, Morrisons, AldiUK and marksandspencer, minus any test-only company. Target: AmazonHelp.
 - At least 1,000 teacher-labeled train-pool prefixes from the source companies and 1,000 from the target (an extra teacher batch if C2 has fewer).
-- An Amazon slice in dev large enough that the expected half-width of the paired micro-AUPRC difference (estimated as in S3) is ≤ 0.05. Otherwise more Amazon dev-pool items are human-labeled first.
+- An Amazon slice in dev large enough that the expected half-width of the paired micro-AUPRC difference (estimated as in S3) is ≤ 0.05. Otherwise more Amazon dev-pool items are reference-labeled first.
 
 **Procedure** (training recipe of D3; train-pool threads only)
 1. Model A ("before"): `encoder_multilabel` trained on 1,000 source prefixes.

@@ -1,4 +1,4 @@
-# System architecture (v3.2)
+# System architecture (v3.3)
 
 Reference design for implementation. Product reasoning: [design.md](design.md). External contracts, verified on Chatwoot v4.19.0: [chatwoot-integration.md](chatwoot-integration.md). Schemas: [interfaces.md](interfaces.md). Open questions decided by experiment: [spikes.md](spikes.md).
 
@@ -6,19 +6,21 @@ v3 incorporates two external design reviews (review 1: items #1–#20; review 2:
 
 v3.2 (2026-10-30, DOC1) specifies fold-isolated decision policies, partial feedback targets, pre-freeze leakage indexes, complete inference bundles, recoverable webhook processing and conditional routing. These are implementation requirements, not completed capabilities.
 
+v3.3 (2026-12-14, DOC2) removes human annotation. Dev, frozen test and the priority set are labeled by an independent reference panel of two LLMs ([data.md](data.md) §3), separate from the teacher. Their consensus labels are a reference, not ground truth, so every quality metric is reported as agreement with the panel.
+
 ## 0. Principles
 
 1. **Walking skeleton first.** Build the whole path end to end with the simplest model, then improve models inside a working loop. (*Rules of ML*, rule 4.)
 2. **Contracts before code**, copied from Chatwoot's source and from redacted recordings of real traffic (Spike 1 fixtures).
 3. **One preprocessing path** shared by training and serving (`src/ticketpilot/text/`), to prevent training–serving skew.
-4. **Three evaluation layers, strictly separated.** The **dev** set makes every choice (model, hyperparameters, calibration, operating point, teacher validation, promotion gate). The **frozen test** set is read only for milestone reports, and every read is logged. **Replay** results are supplementary. Test data never reaches training, calibration, selection, teacher prompts, retrieval indexes or simulation.
+4. **Three evaluation layers, strictly separated.** Dev and test carry reference labels from the LLM panel (no human annotation since DOC2). The **dev** set makes every choice (model, hyperparameters, calibration, operating point, teacher validation, promotion gate). The **frozen test** set is read only for milestone reports, and every read is logged. **Replay** results are supplementary. Test data never reaches training, calibration, selection, teacher prompts, retrieval indexes or simulation.
 5. **Observed vs. inferred.** Logs and datasets mark what was observed and what was inferred (with a confidence). Nothing inferred is treated as ground truth.
 6. **Every model has baselines, including one that needs no training.** A trained model must beat the zero-shot baseline to justify the training pipeline. Results that do not beat a baseline are reported as negative results, and the baseline ships.
 7. **Optimizing and operational metrics are always reported together.**
 8. **Pipelines, not models, are the deliverable.** (Fund, *Deploying ML systems*.)
 9. **Fail safe per surface.** Labels: on internal error, return 0 for every label (no suggestions) and log the error. Conditions: return HTTP 422. Priority cannot be withheld in the UI, so the heuristic always answers.
 10. **Build only what the current phase needs.** Later components have a reserved name and package, but no stub services or placeholder containers.
-11. **Claims match evidence.** Replay through Chatwoot is not production traffic. A retraining cycle driven by simulated feedback rehearses the pipeline; it is not evidence that a model improved. The one exception is the controlled-shift experiment (S7, E9): its effect is measured on human-labeled data with paired intervals, and the report states that the shift was constructed and that simulated-agent labels came from validated teacher labels. Even then it is not evidence that real agent feedback improves models.
+11. **Claims match evidence.** Replay through Chatwoot is not production traffic. A retraining cycle driven by simulated feedback rehearses the pipeline; it is not evidence that a model improved. The one exception is the controlled-shift experiment (S7, E9): its effect is measured on reference-labeled data with paired intervals, and the report states that the shift was constructed and that simulated-agent labels came from validated teacher labels. Even then it is not evidence that real agent feedback improves models.
 
 ## 1. Context and scope
 
@@ -52,6 +54,7 @@ v3.2 (2026-10-30, DOC1) specifies fold-isolated decision policies, partial feedb
 | `tp-db` | 0 | Postgres: prediction log, webhook events, observed labels, inferred outcomes |
 | Spark ETL jobs | 1 | Bitext and Twitter curation, near-duplicate detection, pool assignment, leakage checks |
 | Teacher labeling job | 1 | labels Twitter **train-pool** prefixes (training data) and **simulation-pool** prefixes (labels for simulated agents) with a hosted LLM, following the annotation guide; dev only for validation; public data only, never test or production data |
+| Reference-labeling job | 1 | two hosted LLMs from different providers, neither the teacher's model, label dev, test and the priority set independently; consensus per label, disagreements masked; the only LLM calls allowed on dev/test text (test only in B0 build mode, before freeze) |
 | MLflow | 1 (tracking), 2 (registry) | experiment tracking; model registry with aliases `@champion`, `@challenger` |
 | Local data zones | 1 | versioned Parquet under `data/` with manifests; MinIO only when multiple hosts need shared storage |
 | `tp-worker` | 2 | finalization (Path A), inference of suggestion outcomes (Path B), replay evaluation; later M2 actions |
@@ -93,7 +96,7 @@ Not supported in v1. Any question whose instructions contain `description` makes
 2. The worker claims work with an expiring lease, bounded retries with backoff, and a terminal failed state with explicit requeue. Processing is at least once; derived writes and marking work complete share a transaction and an idempotency key. S4 reads happen outside that transaction; before committing, verify the lease and the conversation revision. An expired worker cannot overwrite a newer result. Postgres holds the work queue; no additional broker is required.
 3. On resolve, or after an inactivity timeout, fetch messages through paginated S4 and append a `labeled_conversation` revision with the observed final state and decision records. Each record contains the label action, event time, message cutoff, prefix and reconstruction status. Arrival time is not decision time. Missing or conflicting ordering evidence produces an uncertain record, excluded from training until resolved.
 4. Reopen invalidates the current training eligibility; a later resolve creates a new revision. Late meaningful events trigger reconciliation and may supersede an earlier revision. A conversation-scoped state row serializes revision changes. Training exports use one eligible current revision per conversation and retain the revision IDs in their manifests; old dataset versions remain immutable. Repeated events and dual status/update notifications must not create duplicate samples.
-5. These rows are training **candidates**, never dev or frozen-test data. A label missing from the final state is unknown, not a negative. A final label is not copied to earlier prefixes: targets require evidence at that exact decision prefix. `targets`, `target_mask` and per-label evidence express positive, negative and unknown supervision (data.md §6). Path B can affect eligibility or weight but cannot create target values. In replay, only simulation-pool threads and their independent teacher/human evidence enter this path (§6).
+5. These rows are training **candidates**, never dev or frozen-test data. A label missing from the final state is unknown, not a negative. A final label is not copied to earlier prefixes: targets require evidence at that exact decision prefix. `targets`, `target_mask` and per-label evidence express positive, negative and unknown supervision (data.md §6). Path B can affect eligibility or weight but cannot create target values. In replay, only simulation-pool threads and their independent teacher/reference evidence enter this path (§6).
 6. **Automation rules.** A label added by an automation rule produces the same webhook as a label added by hand (Spike 1: identical payloads). The v1 deployment convention is: **no automation rules that add labels**. If Spike S1b shows that activity messages identify who changed a label, Path A uses them to set `label_source = automation`.
 
 **Path B.**
@@ -106,7 +109,7 @@ Not supported in v1. Any question whose instructions contain `description` makes
 **Replay evaluation.** A candidate model re-predicts finalized conversations at their decision-time prefixes and is compared with observed labels.
 - The primary replay metric uses only labels with `label_source = added_independently`, plus conversations where nobody requested suggestions.
 - Labels with `accepted_inferred` are reported as a separate stratum, because the champion's suggestions induced them and they favor challengers that agree with the champion.
-- Replay complements the human-labeled sets; it does not replace them. Partial ordinary feedback supports agreement on observed actions, not full precision/recall or zero-suggestion correctness. Those metrics require complete independent human/validated-teacher labels for the exact prefix; report annotation coverage and omitted items. Inferred source strata never become ground truth.
+- Replay complements the reference-labeled sets; it does not replace them. Partial ordinary feedback supports agreement on observed actions, not full precision/recall or zero-suggestion correctness. Those metrics require complete independent reference/validated-teacher labels for the exact prefix; report annotation coverage and omitted items. Inferred source strata never become ground truth.
 
 ### F4. Routing (S3 → M2 → S4), phase 3
 
@@ -176,7 +179,7 @@ A business label applies if the customer **raised that request anywhere in the t
 
 **Teacher labeling**
 - **What it is.** A strong hosted LLM labels Twitter train-pool prefixes, prompted with the annotation guide. It also labels simulation-pool prefixes, which simulated agents use as their labels (§6). Only public data is sent. Production conversations never go to an external service.
-- **Validation.** S2a checks the teacher as a whole before any data engineering. S2b and the full dev set validate each label against human labels (precision, recall, intervals). Labels that fail are trained from Bitext only, or from a separate human-labeled train-pool batch; dev labels are never training data.
+- **Validation.** S2a checks the teacher as a whole before any data engineering. S2b and the full dev set validate each label against the reference panel's agreed labels (precision, recall, intervals). Labels that fail are trained from Bitext only; dev labels are never training data.
 - **Provenance.** The teacher model, prompt hash, guide version and cost go into the dataset manifest.
 - **What this makes the project.** The trained model is a **distilled student**. The claim to test is that it keeps most of the teacher's quality on CPU inside the deployment, at a fraction of the cost and latency.
 
@@ -191,7 +194,7 @@ A business label applies if the customer **raised that request anywhere in the t
 | `llm_reference` | local 7–8B instruct model answering the `noul` questions directly; offline only | reference point for quality vs. cost; also a teacher candidate |
 
 **Why the head is over business labels, not intents.**
-- Human and teacher labels are at the business-label level, because labeling 27+ intents per item costs too much annotation time.
+- Reference and teacher labels are at the business-label level: assessing 27+ intents per item would make the guide and prompts much longer and the labels noisier.
 - The cost of this choice: a change to the account's label set requires retraining, which takes minutes. A declared label set makes that acceptable.
 - Two optional experiments, adopted only if they win on dev: an intent-level head, and a cross-encoder over (text, label text) with label-text augmentation.
 
@@ -199,7 +202,7 @@ A business label applies if the customer **raised that request anywhere in the t
 
 ### Calibration and decision
 
-- **Method.** Platt scaling per label (shared slope, optional per-label intercept), fitted on the **human-labeled Twitter dev set only**; Bitext score distributions differ too much. Temperature scaling alone cannot move which scores cross 0.5, so it is not used. Isotonic regression is an option only once dev has well over 200 positives.
+- **Method.** Platt scaling per label (shared slope, optional per-label intercept), fitted on the **reference-labeled Twitter dev set only**; Bitext score distributions differ too much. Temperature scaling alone cannot move which scores cross 0.5, so it is not used. Isotonic regression is an option only once dev has well over 200 positives.
 - **Cross-fitting.** 5 outer folds over dev threads, with near-duplicate groups kept together. For each outer fold, use only the remaining dev folds to fit calibration and choose thresholds/disabled labels. Use inner cross-fitting within that remainder to obtain calibration scores for threshold search; then refit the calibrator on the remainder, freeze the policy and apply it to the untouched outer fold. Base models train only on train-pool data; dev labels never fit their weights. The held-out fold cannot set support eligibility, calibration, thresholds or disabled labels for its own predictions.
 - **Operating point.** Select per-label thresholds using a deterministic search configured before evaluation, maximizing coverage subject to each enabled label's **lower 95% bound** of shown precision being ≥ 0.8. Apply the complete display policy (§7) when checking a candidate threshold vector: top-3 competition couples labels. A threshold maps to 0.5 in the returned score. A label with insufficient fitting-fold support or no feasible threshold is disabled; zero shown suggestions have undefined precision and cannot satisfy the bound. Freeze the score transform, search grid/order, support rule and interval method in config. This selection bound is not an independent performance guarantee.
 - **Evaluation versus release.** Aggregate outer-fold predictions for dev decision metrics and the gate; log folds and policy hashes. Fit release parameters on all dev only after selection, using the same inner procedure. Keep release-fit scores separate from out-of-fold evaluation. Repeated family/recipe selection on dev can still overfit dev; log those choices and reserve milestone claims for frozen test.
@@ -219,7 +222,7 @@ Rules over intents and urgency cues (outage words, payment failure, deadlines), 
 
 **M3 drafts.**
 - **Knowledge source.** The account's reviewed Help Center articles. Twitter threads are not verified resolutions, so they are not a knowledge source.
-- **Evaluation.** Human blind review on a fixed case set: base model vs. base + retrieval.
+- **Evaluation.** Blind review by the reference panel on a fixed case set: base model vs. base + retrieval (LLM judgment, reported as such).
 - **SFT and DPO/KTO.** SFT is considered only if retrieval is stable and SFT shows an independent gain. DPO/KTO wait for reliable, independently validated preference data.
 
 **M4.** Optional proxy experiment (F6).
@@ -231,22 +234,23 @@ Pools are assigned deterministically by `configs/pools.yaml` (thread-ID hash, in
 | Pool | Content | Used for | Never used for |
 |---|---|---|---|
 | **train** | Bitext train split; Twitter train-pool threads (teacher-labeled); later, finalized production conversations | fitting models | evaluation |
-| **dev** | Bitext dev split; human-labeled Twitter dev set, including the S2a sample | every choice: family, hyperparameters, calibration, operating point, teacher validation, promotion gate | milestone claims |
+| **dev** | Bitext dev split; reference-labeled Twitter dev set, including the S2a sample | every choice: family, hyperparameters, calibration, operating point, teacher validation, promotion gate | milestone claims |
 | **simulation** | Twitter threads reserved for replay through Chatwoot, with teacher labels for simulated agents | pipeline and load tests; replay evaluation (supplementary); the controlled-shift demonstration (E9); training data only after passing through the feedback loop (`source = replay`) | direct training; evaluation claims |
-| **frozen test** | human-labeled Twitter test set (one prefix per thread, blind); Bitext test and unseen-intent splits | **milestone reports only**, each read logged in the [test-read ledger](roadmap.md#test-set-reads) | everything else |
+| **frozen test** | reference-labeled Twitter test set (one prefix per thread); Bitext test and unseen-intent splits | **milestone reports only**, each read logged in the [test-read ledger](roadmap.md#test-set-reads) | everything else |
 
 **Assignment and leakage**
 - Pools are assigned by thread or conversation, then **checked by near-duplicate cluster**. If any member of a cluster falls in the test pool, the whole cluster leaves the other pools. A failed check fails the job.
 - Twitter test also holds out some in-domain companies entirely. Threads started after a time cut go only to dev or test. The data spans only a few weeks, so this is a "later period", not a long-term time split.
-- **Access boundary.** B0 implements the guard before any test artifacts are built. Dataset construction and blind annotation may process assigned test items in the restricted build path before freezing; they cannot expose them to model development. At freeze, seal label-free duplicate indexes and the dataset manifest. Later leakage audits use only those indexes and return candidate exclusions and counts, never test text, labels or vectors. Frozen test files remain accessible only through `--milestone` report mode, with a ledger entry; audit mode cannot open them or rebuild indexes from raw copies. Details: data.md §5.
+- **Access boundary.** B0 implements the guard before any test artifacts are built. Dataset construction and reference-panel labeling may process assigned test items in the restricted build path before freezing; they cannot expose them to model development. At freeze, seal label-free duplicate indexes and the dataset manifest. Later leakage audits use only those indexes and return candidate exclusions and counts, never test text, labels or vectors. Frozen test files remain accessible only through `--milestone` report mode, with a ledger entry; audit mode cannot open them or rebuild indexes from raw copies. Details: data.md §5.
 
 **Restrictions on the teacher**
 - The teacher labels train-pool text (training data) and simulation-pool text (labels for simulated agents) only.
-- The teacher's predictions on dev are used only to validate it against human labels. They never become training data.
+- The teacher's predictions on dev are used only to validate it against reference labels. They never become training data.
+- The teacher is never a member of the reference panel.
 - The teacher never sees test text.
 
 **Simulated and replayed feedback**
-- Simulated agents take their labels from teacher or human labels of simulation-pool threads, **never from the model's own suggestions** (that would be self-training).
+- Simulated agents take their labels from teacher or reference labels of simulation-pool threads, **never from the model's own suggestions** (that would be self-training).
 - Only simulation-pool threads are replayed; dev and test threads never are.
 - Finalized replay conversations may become training data (`source = replay`). This is the only way simulation-pool text enters training. A replay conversation used to train a model is excluded from that model's replay evaluation.
 
@@ -254,10 +258,11 @@ Pools are assigned deterministically by `configs/pools.yaml` (thread-ID hash, in
 
 **Metrics**
 - Precision of shown suggestions; coverage, reported over all conversations **and** over conversations with ≥ 1 applicable label; recall@3; zero-suggestion correctness; calibration near the operating point; per-label support.
-- Slices: in-domain vs. out-of-domain (false-positive rate). Priority accuracy against the independent set (phase 2).
+- Slices: in-domain vs. out-of-domain (false-positive rate). Priority accuracy against the panel's priority labels (phase 2).
 - precision@3 is defined over **shown** suggestions only (denominator = number shown; conversations with zero shown are counted in coverage).
 - **Display policy.** One shared policy takes the ordered candidate questions, returned scores and pinned Chatwoot contract: filter to requested labels, retain scores ≥ 0.5, rank by returned score, and keep at most 3. Already-applied labels are absent from the request. Offline sets without UI state explicitly use all declared labels and no prior assignments; replay uses recorded candidates. Tie behavior must be verified against the pinned client and captured in redacted fixtures before claiming display parity. A policy-computed shown set means expected display, not proof that the browser rendered it. Path B uses that set, not all scores above threshold.
 - Uncertainty: bootstrap that **resamples threads**, not prefixes. 95% intervals in every results table.
+- Reference coverage: every table reports the panel's agreement and the share of masked item–label pairs, because scoring only agreed labels favors easier items.
 - Per-label metrics enter decisions only for labels with ≥ 30 positives in the set. Others are reported descriptively.
 - For fold-specific threshold eligibility, apply the configured support rule only to fitting folds; report aggregate evaluation support separately. Undefined precision or insufficient gate evidence blocks promotion rather than being filled with 0 or 1. Paired comparisons use identical outer folds and candidate sets; their intervals describe fixed candidate recipes and do not erase adaptive dev reuse.
 
@@ -269,7 +274,7 @@ Pools are assigned deterministically by `configs/pools.yaml` (thread-ID hash, in
 
 **How to read the gate.** Passing means "no regression larger than 5 points was detected". It does not mean the challenger is better.
 - Spike 3 estimates the interval width that dev supports. If the width exceeds δ, either dev grows or δ is relaxed and the README says so.
-- Dev is reused across cycles. The number of gate evaluations on dev is logged, and each cycle adds a small batch of newly human-labeled items when available.
+- Dev is reused across cycles. The number of gate evaluations on dev is logged, and each cycle adds a small batch of newly reference-labeled items.
 
 **Milestone report.** The frozen test set is evaluated once per milestone, for the champion and all baselines, with an entry in the test-read ledger. It never changes a decision taken in that milestone.
 
@@ -297,7 +302,7 @@ Pools are assigned deterministically by `configs/pools.yaml` (thread-ID hash, in
 
 Also monitored: latency per stage, error rate, spool backlog and dropped prediction rows, **Path B match rate** and ambiguous-match rate, **zero-suggestion rate**, webhook oldest-pending age/retries/terminal failures, uncertain or superseded feedback revisions, and desired/active bundle IDs with activation failures.
 
-The controlled-shift demonstration (E9, if S7 shows a measurable drop) exercises the covariate-shift row end to end: drift alert, retraining, gate, promotion, and the effect on human-labeled data.
+The controlled-shift demonstration (E9, if S7 shows a measurable drop) exercises the covariate-shift row end to end: drift alert, retraining, gate, promotion, and the effect on reference-labeled data.
 
 ## 10. Security and privacy
 

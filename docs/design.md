@@ -23,7 +23,7 @@ Follows the "specifying the design" template from the ML Systems Engineering and
 
 **Product (v1).** A self-hosted service that implements Chatwoot's decision API with a small trained model for a declared label set, plus heuristic priority. It logs every suggestion, captures agent actions, and retrains through a gated, reversible pipeline.
 
-**How the model is built.** A strong LLM, prompted with a written annotation guide, labels public customer-support conversations. Its labels are validated against human labels. A small encoder is trained on them (distillation) and served on CPU next to Chatwoot. The model in the deployment never sends conversation text outside.
+**How the model is built.** A strong LLM, prompted with a written annotation guide, labels public customer-support conversations. Its labels are validated against an independent reference panel of two other LLMs; there is no human annotation in v1. A small encoder is trained on them (distillation) and served on CPU next to Chatwoot. The model in the deployment never sends conversation text outside.
 
 **Baselines.**
 - Keyword rules (non-ML).
@@ -84,7 +84,7 @@ Dev evaluation holds out each outer fold from both calibration and threshold sel
 - Only conversations where someone clicked suggest have suggestion events.
 - Accepted suggestions favor models that agree with the current champion.
 
-The unbiased reference for quality is therefore an **independent, blind, human-labeled** set, not production labels.
+The reference for quality is therefore an **independent** set labeled by a panel of two LLMs that are not the teacher, not production labels. Panel labels are not ground truth either: errors that all the LLMs share stay invisible, and only labels the two members agree on are scored. Reports name the metric "agreement with the reference panel" and state its coverage.
 
 Final state is not a complete annotation. Unapplied or removed labels stay unknown unless independently assessed; only evidence for the exact decision prefix supplies a training target. Partial labels are masked, and inferred acceptance never becomes ground truth. Reopen and late events create traceable revisions; training exports use the current eligible revision. Replay quality metrics require complete independent labels, while ordinary partial feedback supports agreement on observed actions only.
 
@@ -92,7 +92,7 @@ Later M2 routing starts in suggestion-only mode. Automatic assignment requires a
 
 ## 5. Success
 
-**Offline evidence (primary in v1).** Human-labeled real conversations:
+**Offline evidence (primary in v1).** Real conversations labeled by the reference panel:
 - the dev set for every decision;
 - the frozen test set for milestone reports only.
 
@@ -110,23 +110,23 @@ Reported with bootstrap confidence intervals (resampling threads) and per-label 
 
 **Replay through Chatwoot.** Public conversations from the simulation pool are replayed through a real, running Chatwoot instance. This exercises every surface and the feedback tables under realistic traffic. It shows that the system works end to end; it is **not** evidence of user value, and no effect sizes are claimed from it.
 
-**Controlled shift (phase 2, if Spike S7 shows a measurable drop).** The modeled account starts as a UK grocery retailer, and replayed traffic then switches to Amazon conversations. The experiment measures three things on human-labeled Amazon conversations: the quality drop, how many loop-collected labels retraining needs to recover, and the before/after difference with paired intervals. The shift is constructed and simulated agents label from validated teacher labels, so this shows that the retraining loop can recover from a shift. It does not show that real agent feedback improves models.
+**Controlled shift (phase 2, if Spike S7 shows a measurable drop).** The modeled account starts as a UK grocery retailer, and replayed traffic then switches to Amazon conversations. The experiment measures three things on reference-labeled Amazon conversations: the quality drop, how many loop-collected labels retraining needs to recover, and the before/after difference with paired intervals. The shift is constructed and simulated agents label from validated teacher labels, so this shows that the retraining loop can recover from a shift. It does not show that real agent feedback improves models.
 
 **Failure modes.** Confidently wrong labels that agents accept; labels outside the training distribution; drift after product or policy changes; Chatwoot changing its undocumented API; an admin adding labels the model does not know.
 
 **Guardrails.** If inferred acceptance drops or the zero-suggestion rate moves sharply, alert and investigate. Threshold changes are evaluated on dev and released in a new complete bundle through the gate; rollback activates a prior bundle. Monitoring signals do not mutate the active threshold config directly.
 
-**"Perfect optimization" test.** Optimizing acceptance alone rewards generic, always-acceptable labels. The gate metric is shown-suggestion precision on human-labeled dev data, with both calibration and thresholds selected outside each evaluated fold, and coverage must not collapse.
+**"Perfect optimization" test.** Optimizing acceptance alone rewards generic, always-acceptable labels. The gate metric is shown-suggestion precision on reference-labeled dev data, with both calibration and thresholds selected outside each evaluated fold, and coverage must not collapse.
 
 ## 6. Feasibility
 
 - **Data:**
   - Bitext (labeled, partly synthetic, single-turn) as auxiliary training data.
-  - Customer Support on Twitter (real, multi-turn) for teacher-labeled training data and for the human-labeled dev and test sets, restricted to retail / e-commerce companies.
-  - Spike S2a measures coverage, prevalence, teacher quality and whether a student trained on teacher labels beats `zero_shot`, before the data pipelines are built. S2b measures human agreement and freezes the label set.
-- **People:** one author, plus a second annotator for 1–2 hours to measure agreement.
+  - Customer Support on Twitter (real, multi-turn) for teacher-labeled training data and for the reference-labeled dev and test sets, restricted to retail / e-commerce companies.
+  - Spike S2a measures coverage, prevalence, teacher quality and whether a student trained on teacher labels beats `zero_shot`, before the data pipelines are built. S2b measures agreement between the two panel models and freezes the label set.
+- **People:** one author. No human annotation (DOC2, 2026-12-14): it was the slowest part of the plan, and an independent LLM panel gives a reproducible reference at a few dollars, at the cost of not being ground truth.
 - **Measurement:** dev set, frozen test set, replay through Chatwoot. There is no production deployment in v1; a real deployment is an optional later step that starts only if a real account with steady support traffic becomes available.
-- **Cost:** teacher labeling of a few thousand prefixes with a hosted LLM; classification models train in minutes on one GPU (NYU HPC / Colab) and serve on CPU.
+- **Cost:** teacher labeling of a few thousand prefixes and panel labeling of about a thousand with hosted LLMs; classification models train in minutes on one GPU (NYU HPC / Colab) and serve on CPU.
 
 ## 7. Unit economics sketch (to be measured)
 
