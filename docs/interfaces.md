@@ -17,7 +17,25 @@ The repository is otherwise at the design/spike stage: DOC1 specifies the contra
 | `raw_hash` | str | SHA-256 of the **unmasked** turns (masking would merge different texts) |
 | `conversation_key` | str | SHA-256 of the first **three** messages in the window. A single opening message ("hi") would collide across conversations. Stable only while the conversation has ≤ 20 public messages |
 
-`text.input_view(transcript, view, max_length) -> str`. v1 implements `full_truncated` (keep the most recent turns that fit). `latest_turn` follows in phase 2. The view is part of the model config.
+Implemented in A3 (`text/`, `contracts/text.py`, `PREPROCESSING_VERSION = 1`; bump it whenever the output for the same input changes):
+- **Window:** the latest 20 messages. Chatwoot's ~60,000-character cap is not reproduced.
+- **Masks**, in order:
+  1. Bitext placeholders, matched by name: e-mail → `[EMAIL]`; URL/website → `[URL]`; phone/hotline/helpline/toll-free/contact number → `[PHONE]`; number/amount/ID → `[NUMBER]`. Other placeholders (e.g. `{{Person Name}}`) are left for B3.
+  2. URLs (`http(s)://`, `www.`; trailing punctuation kept).
+  3. E-mails.
+  4. Handles (`@name`, `@123`).
+  5. Phone numbers: 9–15 digits, with a leading `+` or a separator.
+  6. Standalone numbers, including decimals and versions.
+
+  Names and HTML entities (`&amp;` in the Twitter data) are not changed.
+- **Hashes:** SHA-256 over the canonical JSON `[[role, text], ...]` of the **exact** unmasked messages (no whitespace collapse), so roles and turn boundaries are unambiguous. S1b T9 decides whether S4 rebuilds this exactly.
+
+`text.input_view(transcript, view, max_length, count_tokens=count_words) -> str`. v1 implements `full_truncated`:
+- It keeps the most recent whole turns whose rendered `role: text` lines fit `max_length`.
+- If the newest turn alone does not fit, it keeps that turn's first words.
+- The length unit is whitespace words by default; encoders pass their tokenizer's counter.
+
+`latest_turn` follows in phase 2. The view is part of the model config.
 
 `M1Output` (consumed by `tp-api` and later by M2):
 

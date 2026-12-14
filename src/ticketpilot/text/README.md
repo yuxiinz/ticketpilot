@@ -4,4 +4,4 @@ The **only** text preprocessing in the project: transcript normalization, PII ma
 
 Training, evaluation and serving all import this package, so there is one preprocessing path and no training–serving skew (architecture principle 3). The preprocessing version is part of every inference bundle.
 
-Spec: [docs/interfaces.md §1](../../../docs/interfaces.md). Task: A3.
+Modules: `normalize.py` (window, masks, hashes), `views.py` (input views). Exact rules: [docs/interfaces.md §1](../../../docs/interfaces.md). Task: A3; `latest_turn` in E11.

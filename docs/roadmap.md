@@ -20,7 +20,7 @@ Dates above are the original targets, not completion claims. DOC1 changes depend
 - [x] Spike S1: integration verified on Chatwoot v4.19.0 CE
 - [ ] Spike S2a
 - [ ] B0 access guard (before S2a and test-artifact construction)
-- [ ] Milestone A (A0 done 2026-12-14: public GitHub repository `yuxiinz/ticketpilot`; A1 done 2026-12-14: `make test` and CI pass; A2 done 2026-12-14: S1 contract, redacted Spike 1 fixtures, secret scan)
+- [ ] Milestone A (A0 done 2026-12-14: public GitHub repository `yuxiinz/ticketpilot`; A1 done 2026-12-14: `make test` and CI pass; A2 done 2026-12-14: S1 contract, redacted Spike 1 fixtures, secret scan; A3 done 2026-12-14: shared normalization, masks, hashes, `full_truncated`)
 - [ ] Spike S1b
 
 ## Test-set reads
