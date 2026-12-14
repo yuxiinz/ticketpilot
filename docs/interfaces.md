@@ -4,7 +4,9 @@ Typed versions live in `src/ticketpilot/contracts/` (pydantic). Change this docu
 
 The S1 decision API contract is implemented in `contracts/systemone.py` (A2): request models forbid unrecorded fields, with an optional label `description` as the one allowed unrecorded shape (S1b T13), and the contract tests also validate the JSON examples in chatwoot-integration.md. The fixtures are regenerated only by `scripts/redact_spike1_fixtures.py` from the hash-checked local Spike 1 log.
 
-The repository is otherwise at the design/spike stage: DOC1 specifies the contracts below for implementation in B0, C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
+The B0 access-guard contracts are implemented in `contracts/access.py` and `eval/access.py` (B0): `DataAccessConfig`, `DatasetIdentity`, `FreezeRecord`, `LeakageIndexManifest`, `AccessEvent`, `LeakageAuditResult` (see "Access guard (B0)" in §2).
+
+The repository is otherwise at the design/spike stage: DOC1 specifies the contracts below for implementation in C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
 
 ## 1. Text and model output
 
@@ -194,6 +196,19 @@ gate:                            # non-inferiority, fixed before data
 | `configs/serving.yaml` | desired bundle reference, cache TTL/capacity, warm-up/compatibility checks, activation timeout, spool bounds; response-affecting choices are copied into the bundle |
 | `configs/feedback.yaml` | inactivity delay, reconciliation delay, worker lease, retry/backoff limits, requeue policy, timestamp uncertainty rules, per-evidence eligibility/weights and retention; no missing-label-as-negative option |
 | `configs/routing.yaml` | default `mode: suggest_only`, confidence cutoff, label-to-team mapping; `conditional_assign` requires G1 capability evidence and precondition contract |
+
+### Access guard (B0)
+
+`configs/data_access.yaml` lists the protected datasets (`<name>@<version>`, files in `<root>/v<version>/`), raw sources, the sealed-index root, the two append-only JSONL records under `data/audit/` (access ledger, freeze registry), the test-read ledger (`docs/roadmap.md`) and the permitted milestones. `AccessGuard` in `eval/access.py` enforces it:
+
+| Mode | API | Allowed | Refused |
+|---|---|---|---|
+| development | `open_development(path)` | unprotected files | paths under any protected root (after resolving symlinks and `..`), byte-identical copies of frozen files |
+| build | `build(identity, reason)` → `read_raw`, `write`, `release`, `freeze` | raw sources; writes inside its own version directory; releases of non-test outputs whose member IDs are not frozen | unknown or already-frozen identities; non-raw inputs; writes after freeze |
+| audit | `audit(reason)` → `check(candidates)` | candidate IDs and fingerprints against all sealed indexes | any file access; missing or changed indexes fail closed (`StaleArtifactError`) |
+| report | `report(milestone, identity, models)` → `open(name)` | files of one frozen dataset, each re-hashed against its freeze record | unknown milestones, undeclared models, unfrozen datasets, a second successful read per milestone and dataset, missing ledger table |
+
+`freeze` writes `_manifest.json` (provenance, file hashes, index manifest), the sealed index (member ID → duplicate fingerprints, no labels or text), a `FreezeRecord` line, and makes the files read-only. A report appends `| date | milestone | identity (sha256:<manifest prefix>) | models | started (read <id>) |` to the roadmap table before opening anything, then sets the status to `ok` or `failed: <error>`; rows are never removed. Every operation, including denials, appends an `AccessEvent` without content.
 
 Numeric operational defaults are fixed by their implementation tasks and tests; unverified external behavior is not assigned a guessed default. Deployment cannot enable an incomplete policy.
 

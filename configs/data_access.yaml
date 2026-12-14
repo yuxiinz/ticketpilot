@@ -1,0 +1,30 @@
+# B0 access guard (docs/data.md §5, docs/interfaces.md §2). Paths are relative to the repository root.
+# Every path listed here is protected: ordinary development reads are denied, and only the guard's
+# build, audit and report modes may touch it, each under its own restrictions.
+version: 1
+
+# Protected datasets: physically separate partitions that hold frozen-test material.
+# A dataset identity is `<name>@<version>`; its files live in `<root>/v<version>/`.
+protected_datasets:
+  - { name: twitter_test, root: data/labeled/twitter_test }
+  - { name: twitter_test_threads, root: data/curated/twitter_test }
+  - { name: bitext_test, root: data/curated/bitext_test }
+  - { name: bitext_unseen_test, root: data/curated/bitext_unseen_test }
+
+# Raw sources contain test-pool records, so only build mode may read them.
+raw_sources:
+  - data/raw/twitter
+  - data/raw/bitext
+
+# Restricted, label-free duplicate indexes and the membership of each frozen dataset.
+sealed_index_root: data/audit/sealed
+
+# Append-only records (never committed; data/ is ignored).
+access_ledger: data/audit/access_ledger.jsonl
+freeze_registry: data/audit/freeze_registry.jsonl
+
+# The public test-read ledger: the "Test-set reads" table of the roadmap.
+test_read_ledger: docs/roadmap.md
+
+# Milestone reports that may read frozen test data, one batch each (docs/implementation-plan.md D1, E12).
+milestones: [milestone-1, milestone-2]
