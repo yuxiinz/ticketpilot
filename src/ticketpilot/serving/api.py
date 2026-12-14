@@ -22,9 +22,14 @@ from prometheus_client import (
     Histogram,
     generate_latest,
 )
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import ValidationError
 
-from ticketpilot.contracts.configs import LabelMapping, PriorityRules, load_yaml_config
+from ticketpilot.contracts.configs import (
+    LabelMapping,
+    PriorityRules,
+    ServingSettings,
+    load_yaml_config,
+)
 from ticketpilot.contracts.systemone import (
     Answer,
     ChoiceAnswer,
@@ -41,26 +46,13 @@ from ticketpilot.text import normalize_transcript
 from ticketpilot.triage.keyword import KeywordLabelScorer, LabelScorer
 from ticketpilot.triage.priority import choose_priority, default_priority
 
+__all__ = ["ServingSettings", "app_from_env", "create_app", "settings_from_env"]
+
 log = logging.getLogger("ticketpilot.serving")
 
 MODEL_NAME = "ticketpilot-m1@keyword"
 DISPLAY_CUTOFF = 0.5  # Chatwoot shows labels with score >= 0.5
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-class ServingSettings(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    api_token: str  # the S1 bearer token (CAPTAIN_OPENROUTER_API_KEY in Chatwoot)
-    label_mapping_path: Path
-    priority_rules_path: Path
-
-    @field_validator("api_token")
-    @classmethod
-    def _token_not_empty(cls, token: str) -> str:
-        if not token.strip():
-            raise ValueError("api_token must not be empty")
-        return token
 
 
 def settings_from_env() -> ServingSettings:

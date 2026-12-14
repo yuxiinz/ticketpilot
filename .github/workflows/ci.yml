@@ -13,11 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # commit-message check reads the pushed range
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
       - name: Install locked dependencies (Python from .python-version)
         run: make install
+      - name: Commit messages (Conventional Commits)
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+        run: uv run python -m scripts.check_commit_messages "$RANGE"
       - name: Lint
         run: make lint
       - name: Test

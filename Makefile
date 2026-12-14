@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: install test lint format up setup-chatwoot
+.PHONY: install test lint format hooks up setup-chatwoot
 
 ## Create .venv with Python 3.11 and the exact locked dependencies.
 install:
@@ -17,6 +17,11 @@ lint:
 format:
 	$(UV) run ruff check --fix .
 	$(UV) run ruff format .
+
+## Install a commit-msg hook that runs the CI commit-message check locally.
+hooks:
+	printf '#!/bin/sh\nexec $(UV) run python -m scripts.check_commit_messages --message-file "$$1"\n' > .git/hooks/commit-msg
+	chmod +x .git/hooks/commit-msg
 
 ## Chatwoot v4.19.0-ce + tp-api + tp-db and the InstallationConfig setup arrive in task A5.
 up setup-chatwoot:

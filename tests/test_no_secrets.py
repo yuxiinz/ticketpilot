@@ -1,4 +1,4 @@
-"""No token strings in the repository (A2; AGENTS.md "Never")."""
+"""No token strings in the repository (A2)."""
 
 import json
 import re

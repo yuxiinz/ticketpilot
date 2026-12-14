@@ -13,6 +13,7 @@ Time-boxed experiments that decide open design questions before code is written 
 | S5 | Does retrieval over Help Center articles improve drafts over the base model (judged by the reference panel)? | before phase 3 | M3 design, SFT decision |
 | S6 | Does a learned router beat the configured mapping in a simulation that models what the mapping cannot? | before phase 3 | M2 design |
 | S7 | Does a constructed company shift degrade M1 measurably on reference labels, and how many labels does retraining need to recover? | phase 2, after D5 | E9 |
+| S8 | Which agent-facing text (AGENTS.md, package READMEs, pointers to docs) changes what a coding agent produces, once mechanical rules are checks? | pre-registered ([plan](../spikes/s8-instruction-ablation/PREREGISTRATION.md)); runs when approved | which agent instructions are kept |
 
 Not every decision needs a spike. The following were settled by design, without an experiment:
 - evaluation layers and the non-inferiority gate;

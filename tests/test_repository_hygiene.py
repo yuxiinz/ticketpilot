@@ -1,4 +1,4 @@
-"""Data, spike logs, model weights and secrets never enter git (AGENTS.md "Never")."""
+"""Data, spike logs, model weights and secrets never enter git."""
 
 from pathlib import PurePosixPath
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, TypeVar
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Probability = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False)]
@@ -41,6 +41,23 @@ class PriorityRules(_Config):
 
 
 ConfigT = TypeVar("ConfigT", bound=BaseModel)
+
+
+class ServingSettings(BaseModel):
+    """`tp-api` settings, read from the environment by `serving.api.settings_from_env`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    api_token: str  # the S1 bearer token (CAPTAIN_OPENROUTER_API_KEY in Chatwoot)
+    label_mapping_path: Path
+    priority_rules_path: Path
+
+    @field_validator("api_token")
+    @classmethod
+    def _token_not_empty(cls, token: str) -> str:
+        if not token.strip():
+            raise ValueError("api_token must not be empty")
+        return token
 
 
 def load_yaml_config(path: Path, model: type[ConfigT]) -> ConfigT:
