@@ -21,6 +21,7 @@ Dates above are the original targets, not completion claims. DOC1 changes depend
 - [x] Spike S1: integration verified on Chatwoot v4.19.0 CE
 - [ ] Spike S2a
 - [x] B0 access guard (2026-12-14): `eval/access.py` build/freeze, audit and `--milestone` report modes; sealed indexes; append-only access ledger and freeze registry under `data/audit/`; test-read rows written here before any read
+- [x] B1 shared ETL (2026-12-14): `etl/common.py` local Spark session (PySpark 3.5), leakage checker (thread ID + near-duplicate cluster; non-test threads sharing a cluster with test are excluded, other conflicts fail the job), dataset manifest writer, sealed fingerprint-index writer through the B0 guard
 - [ ] Milestone A (A0 done 2026-12-14: public GitHub repository `yuxiinz/ticketpilot`; A1 done 2026-12-14: `make test` and CI pass; A2 done 2026-12-14: S1 contract, redacted Spike 1 fixtures, secret scan; A3 done 2026-12-14: shared normalization, masks, hashes, `full_truncated`; A4 done 2026-12-14: tp-api S1 endpoint with keyword baseline, heuristic priority, 422 for conditions, fail-safe zeros)
 - [ ] Spike S1b
 - [x] Spike S8: instruction ablation (run 2026-12-14; rule keeps B, domain-only; applied to `AGENTS.md` and the package READMEs)

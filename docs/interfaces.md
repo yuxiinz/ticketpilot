@@ -6,6 +6,8 @@ The S1 decision API contract is implemented in `contracts/systemone.py` (A2): re
 
 The B0 access-guard contracts are implemented in `contracts/access.py` and `eval/access.py` (B0): `DataAccessConfig`, `DatasetIdentity`, `FreezeRecord`, `LeakageIndexManifest`, `AccessEvent`, `LeakageAuditResult` (see "Access guard (B0)" in §2).
 
+The B1 shared-ETL contracts are implemented in `contracts/datasets.py` and used by `etl/common.py` (B1): `DatasetManifest`, `LeakageCheckResult`, `SealedIndexProvenance` and the sealed-index member and fingerprint formats (see "Shared ETL (B1)" in §3).
+
 The repository is otherwise at the design/spike stage: DOC1 specifies the contracts below for implementation in C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
 
 ## 1. Text and model output
@@ -225,6 +227,35 @@ Test partitions are physically separated from ordinary train/dev readers. B0 pro
 ### Sealed leakage index (restricted, label-free)
 
 `LeakageIndexManifest`: dataset/build ID, protected membership digest, data/config/code hashes, normalizer and fixed encoder revision, index checksums, freeze time. Internal entries contain protected item/thread identifiers, duplicate fingerprints and, for selected evaluation prefixes, audit embeddings. They contain no labels and are not exported to training or evaluation callers. `LeakageAuditResult` exposes only candidate-side exclusion IDs, reason codes, aggregate counts and index/config hashes; no matched test IDs, text, labels, vectors or per-pair similarities. Missing/mismatched indexes fail closed; the auditor cannot reconstruct them from frozen files or raw copies.
+
+### Shared ETL (B1)
+
+`etl/common.py` holds what every ETL job shares. The rules are implemented once, in Python; `check_leakage_frame` only streams a Spark DataFrame's columns into the same checker.
+
+- **Spark session:** `spark_session()` is local only (`local`, `local[N]`, `local[*]`), in UTC, bound to `127.0.0.1`, UI off by default. PySpark 3.5 needs a Java 17 runtime.
+- **Leakage check** (`check_leakage(rows, protected_pools)`). Input rows carry `item_id`, `thread_id`, `pool` and near-duplicate `clusters`; a Bitext message is its own thread.
+  1. Every non-protected thread with an item in a cluster that also holds a protected item is excluded, with all its items (reason `duplicate_cluster`). Protected membership never changes.
+  2. A thread in more than one pool, or a cluster that still spans more than one pool after step 1, is a conflict. Conflicts raise `LeakageViolation` and fail the job; no exclusion rule exists for them.
+  3. Results and errors carry counts and excluded candidate IDs only, never protected IDs.
+- **`LeakageCheckResult`:** `protected_pools`, `items_checked`, `threads_checked`, `clusters_checked`, `largest_cluster_items`, `thread_conflicts`, `cluster_conflicts`, `excluded` (list of `CandidateExclusion`). `passed` means both conflict counts are 0.
+- **`DatasetManifest`** (`_manifest.json` of an ordinary dataset version, data.md §7; written once by `write_manifest`):
+
+  | Field | Notes |
+  |---|---|
+  | `dataset`, `version` | `<zone>/<name>` with zone ∈ curated, labeled, features, and an integer version; the directory must end in `<dataset>/v<version>` |
+  | `created_at`, `code_version` | git SHA, with `-dirty` if the worktree had changes |
+  | `inputs`, `configs` | relative path → SHA-256; at least one each |
+  | `files` | every output file (relative path → SHA-256), excluding the manifest; symlinks are refused |
+  | `row_counts` | per pool or split, after exclusions; must sum to `items_checked − len(excluded)` |
+  | `extra_counts` | optional breakdowns, e.g. `{"company": {...}}` |
+  | `leakage_check` | a passed `LeakageCheckResult`; a failed check gets no manifest |
+  | `provenance` | optional string entries |
+
+  Protected datasets get their manifest from the B0 guard's `freeze`.
+- **Sealed fingerprint index** (`seal_fingerprint_index(guard, session, members, provenance)`): freezes the build session's dataset through B0, then re-verifies the index checksum and membership digest by an audit.
+  - Members are thread or item IDs (`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`).
+  - Fingerprints are method-prefixed lowercase hex digests (`<method>:<16–64 hex>`, e.g. `minhash_lsh.b03:0123456789abcdef`), so no text, label or vector can enter the index. Invalid entries are refused without echoing them.
+  - `SealedIndexProvenance`: `fingerprint_method`, `preprocessing_version` (must equal the running `PREPROCESSING_VERSION`), `sources` and `configs` (relative path → SHA-256, at least one each). It is stored as flat string entries in the frozen manifest's `provenance` (`fingerprint_method`, `preprocessing_version`, `source:<path>`, `config:<path>`); other provenance keys may be added but cannot reuse these.
 
 ### `labeled/twitter_{dev|test}/v{N}` (reference panel)
 | Column | Notes |

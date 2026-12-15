@@ -141,7 +141,9 @@ class AccessEvent(_Model):
 
 class CandidateExclusion(_Model):
     candidate_id: str  # the caller's own candidate ID, never a protected ID it did not send
-    reason: Literal["thread_id", "duplicate_fingerprint"]
+    # thread_id / duplicate_fingerprint: audit against sealed indexes (B0);
+    # duplicate_cluster: shares a near-duplicate cluster with a protected pool (B1 checker).
+    reason: Literal["thread_id", "duplicate_fingerprint", "duplicate_cluster"]
 
 
 class LeakageAuditResult(_Model):
