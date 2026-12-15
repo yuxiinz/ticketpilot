@@ -62,7 +62,7 @@ v3.3 (2026-12-14, DOC2) removes human annotation. Dev, frozen test and the prior
 | Vector index | 3 | M3 retrieval over Help Center articles |
 | Kafka | optional | only as a bounded Big Data course experiment (replay stream), not a v1 dependency |
 
-**Reserved names.** `routing/`, `drafting/`, `sim/` exist as packages with a README stating their responsibility. No placeholder services are declared in Compose until their phase starts.
+**Reserved names.** `routing/`, `drafting/`, `sim/` exist as packages; their responsibility is stated in the repository layout of `README.md`. No placeholder services are declared in Compose until their phase starts.
 
 ## 3. Request flows
 

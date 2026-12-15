@@ -1,13 +1,5 @@
 # Instructions for coding agents
 
-TicketPilot serves ML triage to Chatwoot. `docs/` is the source of truth: if a task contradicts it, or two documents contradict each other, stop and say so instead of improvising.
-
-## How to work
-
-- One task ID from `docs/implementation-plan.md` at a time. Tests first; a task is done only when its "Done when" check passes.
-- `make lint` and `make test` enforce the mechanical rules: nothing from `data/`, spike logs, weights or secrets in git; pydantic models only in `contracts/`; preprocessing only in `text/`; protected data only through `eval/access.py`; LLM SDKs only in `teacher/`; no network in tests. CI also checks Conventional Commits. When a check fails, fix the cause; never weaken, skip or route around it.
-- A schema change updates `docs/interfaces.md` and its contract tests in the same change. Configurable choices go in `configs/*.yaml`.
-
 ## Evaluation isolation
 
 - Dev makes every choice: family, hyperparameters, input view, calibration, operating point, teacher validation and the gate, using outer-fold predictions. Frozen test data is read only for milestone reports, through `AccessGuard.report`.
@@ -19,7 +11,7 @@ TicketPilot serves ML triage to Chatwoot. `docs/` is the source of truth: if a t
 
 - Results come only from logged runs, each with its interval.
 - Twitter quality metrics are agreement with the LLM reference panel; never call them human labels or ground truth.
-- Replay and simulation are not production evidence. The only exception is the S7 claim rule (`docs/spikes.md`).
+- Replay and simulation are not production evidence. The only exception is the S7 claim rule.
 
 ## Chatwoot
 
