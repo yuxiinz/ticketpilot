@@ -18,6 +18,12 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+      # PySpark 3.5 needs Java 17 (docs/interfaces.md §3); the runner's default JDK is newer and
+      # Hadoop's UserGroupInformation fails there ("getSubject is not supported").
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Install locked dependencies (Python from .python-version)
         run: make install
       - name: Commit messages (Conventional Commits)
