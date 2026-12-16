@@ -1,0 +1,91 @@
+# TicketPilot phase 0 stack (task A5): Chatwoot v4.19.0 CE + tp-api + tp-db.
+# Run from the repository root: `make up`, then `make setup-chatwoot`. Settings come from
+# infra/.env (generated from .env.example). Published ports bind to 127.0.0.1 only.
+name: ticketpilot
+
+x-chatwoot: &chatwoot
+  image: chatwoot/chatwoot:v4.19.0-ce
+  env_file: .env
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  restart: unless-stopped
+
+x-chatwoot-environment: &chatwoot-environment
+  NODE_ENV: production
+  RAILS_ENV: production
+  INSTALLATION_ENV: docker
+
+services:
+  rails:
+    <<: *chatwoot
+    environment: *chatwoot-environment
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+    ports: ["127.0.0.1:${CHATWOOT_HOST_PORT:-3000}:3000"]
+    volumes:
+      - chatwoot_storage:/app/storage
+      - ./setup_chatwoot.rb:/ticketpilot/setup_chatwoot.rb:ro
+      - ../configs/label_mapping.yaml:/ticketpilot/label_mapping.yaml:ro
+
+  sidekiq:
+    <<: *chatwoot
+    environment: *chatwoot-environment
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    volumes:
+      - chatwoot_storage:/app/storage
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: chatwoot
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make up to generate infra/.env}
+    volumes: [chatwoot_postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chatwoot"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:alpine
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run make up to generate infra/.env}
+    volumes: [chatwoot_redis:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  tp-api:
+    build:
+      context: ..
+      dockerfile: infra/tp-api.Dockerfile
+    image: ticketpilot/tp-api:local
+    environment:
+      TP_API_TOKEN: ${TP_API_TOKEN:?run make up to generate infra/.env}
+    ports: ["127.0.0.1:${TP_API_HOST_PORT:-8000}:8000"]
+    restart: unless-stopped
+
+  # TicketPilot's own Postgres (prediction log, webhook events); no code connects to it yet.
+  tp-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ticketpilot
+      POSTGRES_USER: ticketpilot
+      POSTGRES_PASSWORD: ${TP_DB_PASSWORD:?run make up to generate infra/.env}
+    volumes: [tp_db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticketpilot -d ticketpilot"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  chatwoot_storage:
+  chatwoot_postgres:
+  chatwoot_redis:
+  tp_db:

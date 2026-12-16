@@ -20,6 +20,8 @@
 3. Webhooks to private addresses require `SAFE_FETCH_ALLOW_PRIVATE_NETWORK=true` in Chatwoot's environment.
 4. Configure an account webhook (Settings → Integrations → Webhooks) with a secret. Do not set the webhook URL on the API inbox; that one is for channel delivery.
 
+Steps 1, 2 and 4 are automated by `make setup-chatwoot` (`infra/setup_chatwoot.rb`); step 3 is set in `infra/.env.example`. See [infra/README.md](../infra/README.md).
+
 ## S1. Decision API (M1)
 
 ### Callers

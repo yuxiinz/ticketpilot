@@ -1,0 +1,8 @@
+# Allowlist: the tp-api image needs only these. data/, spike logs and secrets never enter it.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!src/
+!configs/

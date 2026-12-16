@@ -54,6 +54,8 @@ All of it is built around an existing product with real constraints: an undocume
 
 Setup requires writing Chatwoot installation configs to its database (environment variables are ignored on a fresh install). Details: [docs/chatwoot-integration.md](docs/chatwoot-integration.md).
 
+To run it locally (Docker): `make up && make setup-chatwoot`, then open `http://localhost:3000` with the demo login from `infra/.env`. See [infra/README.md](infra/README.md).
+
 ## Documents
 
 | Document | What it covers |
