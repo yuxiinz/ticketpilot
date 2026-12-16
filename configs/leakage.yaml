@@ -1,0 +1,32 @@
+# Duplicate checks (docs/data.md §5, docs/interfaces.md §2). Fixed before any test text is
+# processed and never tuned on test matches; a change needs a new version and a decisions-log
+# entry. Embedding settings (fixed audit encoder revision, similarity threshold) are added by C1.
+version: 1
+
+# Fingerprints are computed on text from this preprocessing version (ticketpilot.text); a job
+# refuses to run if the code's PREPROCESSING_VERSION differs.
+preprocessing_version: 2
+
+# Identical normalized (masked, whitespace-collapsed) texts.
+exact:
+  method: exact_sha256
+
+# Bitext clustering (B3): leaders visited in SHA-256(order_salt:id) order; each item joins the
+# first earlier leader whose word-set Jaccard is >= threshold. No transitive merging.
+bitext_near_duplicate:
+  method: leader_jaccard
+  threshold: 0.8
+  order_salt: bitext-leader-v1
+
+# Sealed-index and audit fingerprints over the same word sets: 16 bands of 8 rows. Two texts
+# share a band with probability 1 - (1 - J^8)^16: about 0.95 at J = 0.8, 0.61 at J = 0.7 and
+# 0.06 at J = 0.5, so audits err towards excluding more candidates.
+minhash:
+  method: minhash_lsh
+  num_perm: 128
+  bands: 16
+  seed: 20261215
+
+# B1's rule: a non-protected item sharing a cluster with a protected item is excluded; any
+# other conflict fails the job. Protected membership never changes.
+conflict_policy: exclude_non_protected

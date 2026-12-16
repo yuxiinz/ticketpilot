@@ -5,6 +5,8 @@
   assignment (docs/architecture.md §6, docs/data.md §5). Non-protected threads that share a
   cluster with a protected pool are excluded; any remaining conflict raises `LeakageViolation`,
   which fails the job. Results name excluded candidate items only, never protected ones.
+- `exact_fingerprint` / `minhash_fingerprints`: label-free duplicate fingerprints for sealed
+  indexes and audits (`configs/leakage.yaml`).
 - `write_manifest`: `_manifest.json` of an ordinary dataset version (data.md §7). Protected
   datasets get theirs from the B0 guard's `freeze`.
 - `seal_fingerprint_index`: freezes a protected dataset through a B0 build session with a
@@ -14,18 +16,21 @@
 import hashlib
 import json
 import os
+import random
 import re
 import subprocess
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
 
 from ticketpilot.contracts.access import CandidateExclusion, FreezeRecord
+from ticketpilot.contracts.configs import MinHashLsh
 from ticketpilot.contracts.datasets import (
     MANIFEST_FILE,
     DatasetManifest,
@@ -222,6 +227,52 @@ def check_leakage_frame(
         clusters_col=clusters_col,
     )
     return check_leakage(rows, protected_pools)
+
+
+# --- duplicate fingerprints ---------------------------------------------------------------------
+
+_MERSENNE_61 = (1 << 61) - 1
+
+
+@lru_cache(maxsize=8)
+def _permutations(num_perm: int, seed: int) -> tuple[tuple[int, int], ...]:
+    rng = random.Random(seed)
+    return tuple(
+        (rng.randrange(1, _MERSENNE_61), rng.randrange(0, _MERSENNE_61)) for _ in range(num_perm)
+    )
+
+
+def _token_hash(token: str) -> int:
+    return int.from_bytes(hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest(), "big")
+
+
+def exact_fingerprint(text: str) -> str:
+    """`exact_sha256:<hex>` of normalized text: equal only for identical normalized texts."""
+    return f"exact_sha256:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
+
+
+def minhash_fingerprints(tokens: Collection[str], config: MinHashLsh) -> list[str]:
+    """One `minhash_lsh.bNN:<hex>` fingerprint per LSH band; none for an empty token set.
+
+    Two sets share a band with probability 1 - (1 - J^rows)^bands for Jaccard J, so a band match
+    approximates the near-duplicate threshold and errs towards excluding more candidates.
+    """
+    if not tokens:
+        return []
+    hashes = [_token_hash(token) for token in tokens]
+    signature = [
+        min((a * value + b) % _MERSENNE_61 for value in hashes)
+        for a, b in _permutations(config.num_perm, config.seed)
+    ]
+    rows = config.rows
+    prints = []
+    for band in range(config.bands):
+        values = signature[band * rows : (band + 1) * rows]
+        digest = hashlib.blake2b(
+            b"".join(v.to_bytes(8, "big") for v in values), digest_size=8
+        ).hexdigest()
+        prints.append(f"{config.method}.b{band:02d}:{digest}")
+    return prints
 
 
 # --- dataset manifests --------------------------------------------------------------------------

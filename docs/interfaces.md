@@ -8,6 +8,8 @@ The B0 access-guard contracts are implemented in `contracts/access.py` and `eval
 
 The B1 shared-ETL contracts are implemented in `contracts/datasets.py` and used by `etl/common.py` (B1): `DatasetManifest`, `LeakageCheckResult`, `SealedIndexProvenance` and the sealed-index member and fingerprint formats (see "Shared ETL (B1)" in §3).
 
+The B3 Bitext job is `etl/bitext.py`, configured by `configs/bitext.yaml` and `configs/leakage.yaml` (`BitextConfig`, `LeakageConfig` in `contracts/configs.py`; see "Bitext ETL (B3)" in §3).
+
 The repository is otherwise at the design/spike stage: DOC1 specifies the contracts below for implementation in C3, D1/D4 and E1/E4/E5/G1; their pydantic models and tests are not yet implemented. Once implemented, schema changes require synchronized contract tests and models.
 
 ## 1. Text and model output
@@ -17,14 +19,14 @@ The repository is otherwise at the design/spike stage: DOC1 specifies the contra
 | Field | Type | Notes |
 |---|---|---|
 | `turns` | list of `{role, text}` | at most 20, chronological (Chatwoot's rule) |
-| `text` | str | `"customer: ...\nagent: ...\n"`; whitespace collapsed; PII masked (`[EMAIL]`, `[PHONE]`, `[URL]`, `[HANDLE]`, `[NUMBER]`); Bitext `{{...}}` placeholders mapped to the same masks |
+| `text` | str | `"customer: ...\nagent: ...\n"`; whitespace collapsed; PII masked (`[EMAIL]`, `[PHONE]`, `[URL]`, `[HANDLE]`, `[NUMBER]`); Bitext `{{...}}` placeholders mapped to the same masks or `[ENTITY]` |
 | `raw_hash` | str | SHA-256 of the **unmasked** turns (masking would merge different texts) |
 | `conversation_key` | str | SHA-256 of the first **three** messages in the window. A single opening message ("hi") would collide across conversations. Stable only while the conversation has ≤ 20 public messages |
 
-Implemented in A3 (`text/`, `contracts/text.py`, `PREPROCESSING_VERSION = 1`; bump it whenever the output for the same input changes):
+Implemented in A3 (`text/`, `contracts/text.py`; bump `PREPROCESSING_VERSION` whenever the output for the same input changes). Version 2 (B3) maps every other Bitext placeholder to `[ENTITY]`:
 - **Window:** the latest 20 messages. Chatwoot's ~60,000-character cap is not reproduced.
 - **Masks**, in order:
-  1. Bitext placeholders, matched by name: e-mail → `[EMAIL]`; URL/website → `[URL]`; phone/hotline/helpline/toll-free/contact number → `[PHONE]`; number/amount/ID → `[NUMBER]`. Other placeholders (e.g. `{{Person Name}}`) are left for B3.
+  1. Bitext placeholders, matched by name: e-mail → `[EMAIL]`; URL/website → `[URL]`; phone/hotline/helpline/toll-free/contact number → `[PHONE]`; number/amount/ID → `[NUMBER]`; every other placeholder (e.g. `{{Person Name}}`, `{{Account Type}}`) → `[ENTITY]`, so no Bitext-only token remains.
   2. URLs (`http(s)://`, `www.`; trailing punctuation kept).
   3. E-mails.
   4. Handles (`@name`, `@123`).
@@ -194,7 +196,8 @@ gate:                            # non-inferiority, fixed before data
 |---|---|
 | `configs/decision_policy.yaml` | returned-score transform, threshold grid and deterministic search order/objective, interval method and resamples, minimum shown support, disabled-label behavior, display cutoff 0.5, top-k 3, tie rule verified by S1b T15; search evaluates complete threshold vectors under the display policy |
 | `configs/data_access.yaml` | protected roots and dataset identities, build/freeze/report permissions, permitted milestone names, report ledger and build/audit ledger paths, sealed-index roots; audit mode has no frozen-file read permission |
-| `configs/leakage.yaml` | normalizer/hash/MinHash settings, fixed audit encoder revision, embedding similarity threshold, cluster conflict policy; fixed before processing test text, never selected using test matches |
+| `configs/leakage.yaml` | normalizer/hash/MinHash settings, fixed audit encoder revision, embedding similarity threshold, cluster conflict policy; fixed before processing test text, never selected using test matches. v1 (B3): `preprocessing_version`, `exact` (`exact_sha256`), `bitext_near_duplicate` (`leader_jaccard`, threshold 0.8 on `text.word_set`, order salt), `minhash` (`minhash_lsh`, 128 permutations in 16 bands, seed), `conflict_policy: exclude_non_protected`; the embedding settings are added by C1 |
+| `configs/bitext.yaml` | Bitext source path, split salt, fractions (train 0.8, dev 0.1, test 0.1), the three unseen intents; fixed before the build reads text |
 | `configs/serving.yaml` | desired bundle reference, cache TTL/capacity, warm-up/compatibility checks, activation timeout, spool bounds; response-affecting choices are copied into the bundle |
 | `configs/feedback.yaml` | inactivity delay, reconciliation delay, worker lease, retry/backoff limits, requeue policy, timestamp uncertainty rules, per-evidence eligibility/weights and retention; no missing-label-as-negative option |
 | `configs/routing.yaml` | default `mode: suggest_only`, confidence cutoff, label-to-team mapping; `conditional_assign` requires G1 capability evidence and precondition contract |
@@ -218,6 +221,8 @@ Numeric operational defaults are fixed by their implementation tasks and tests; 
 
 ### `curated/bitext/v{N}`
 `id`, `text`, `intent`, `category`, `flags`, `response`, `dup_cluster`, `split` ∈ {train, dev, test, unseen_test}
+
+This directory holds `train.parquet` and `dev.parquet`; the test and unseen-test rows (same columns) are the protected datasets `bitext_test@N` (`test.parquet`) and `bitext_unseen_test@N` (`unseen_test.parquet`). The manifest's `row_counts` cover all four splits.
 
 ### `curated/twitter/v{N}/threads`
 `thread_id` (root tweet ID), `company` (author of the first outbound tweet), `in_domain`, `turns` (array of {role, text, created_at}, masked), `n_turns`, `started_at`, `ended_at`, `dup_clusters`, `pool` ∈ {train, simulation, dev, test}
@@ -256,6 +261,17 @@ Test partitions are physically separated from ordinary train/dev readers. B0 pro
   - Members are thread or item IDs (`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`).
   - Fingerprints are method-prefixed lowercase hex digests (`<method>:<16–64 hex>`, e.g. `minhash_lsh.b03:0123456789abcdef`), so no text, label or vector can enter the index. Invalid entries are refused without echoing them.
   - `SealedIndexProvenance`: `fingerprint_method`, `preprocessing_version` (must equal the running `PREPROCESSING_VERSION`), `sources` and `configs` (relative path → SHA-256, at least one each). It is stored as flat string entries in the frozen manifest's `provenance` (`fingerprint_method`, `preprocessing_version`, `source:<path>`, `config:<path>`); other provenance keys may be added but cannot reuse these.
+
+### Bitext ETL (B3)
+
+`etl/bitext.py` (`python -m ticketpilot.etl.bitext --dataset-version N`) builds `curated/bitext/vN` and freezes `bitext_test@N` and `bitext_unseen_test@N`. It is plain Python, not Spark: the B0 guard reads and writes bytes, and the source has about 27,000 rows.
+
+- **Input:** the raw CSV, read only through a build session and parsed as CSV. Item IDs are `bitext:<row number>` (5 digits).
+- **Normalization:** `text` (the instruction) and `response` get the shared masks and whitespace collapse; `intent`, `category` and `flags` are trimmed and otherwise kept as in the source (no category mapping).
+- **Clusters:** leader clustering on `text.word_set` (lowercase words and mask tokens). Leaders are visited in SHA-256(`order_salt`:id) order; an item joins the first earlier leader with Jaccard ≥ the threshold, otherwise it becomes a leader. No transitive merging; identical texts share a cluster. `dup_cluster` is the leader's ID.
+- **Split:** items of the unseen intents go to `unseen_test`. Every other cluster goes whole to train, dev or test, stratified by its leader's intent: clusters ordered by SHA-256(`split_salt`:cluster), cut where the cumulative item count reaches 80% and 90%. A seen item in a cluster that holds a held-out item is put in train and then excluded by the B1 leakage check (`duplicate_cluster`).
+- **Sealed indexes:** members are the item IDs of each protected dataset; fingerprints are `exact_sha256:<sha256 of text>` plus 16 `minhash_lsh.bNN:<hex>` bands of the word set (`fingerprint_method` `exact_sha256-minhash_lsh`). A band match approximates the threshold and errs towards excluding more candidates. Embedding indexes for Bitext are built by C1, with the fixed audit encoder.
+- **Refusals:** a preprocessing version other than `configs/leakage.yaml`'s, an existing or frozen version, unseen intents missing from the data, a changed source between the two sessions, and any leakage conflict fail the job before or instead of writing.
 
 ### `labeled/twitter_{dev|test}/v{N}` (reference panel)
 | Column | Notes |

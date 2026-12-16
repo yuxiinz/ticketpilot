@@ -11,7 +11,8 @@ MAX_TURNS = 20  # Chatwoot sends at most the 20 latest public messages
 KEY_TURNS = 3  # one opening message ("hi") would collide across conversations
 
 URL, EMAIL, HANDLE, PHONE, NUMBER = "[URL]", "[EMAIL]", "[HANDLE]", "[PHONE]", "[NUMBER]"
-MASK_TOKENS = (URL, EMAIL, HANDLE, PHONE, NUMBER)
+ENTITY = "[ENTITY]"  # every other Bitext placeholder ({{Person Name}}, {{Account Type}}, ...)
+MASK_TOKENS = (URL, EMAIL, HANDLE, PHONE, NUMBER, ENTITY)
 
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+?(?=[.,!?;:)\]]*(?:\s|$))", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -21,9 +22,10 @@ _PHONE_RE = re.compile(r"(?<![\w+])\+?\(?\d[\d\s().-]{6,}\d(?!\w)")
 _NUMBER_RE = re.compile(r"(?<!\w)\d+(?:[.,]\d+)*(?!\w)")
 _WHITESPACE_RE = re.compile(r"\s+")
 _PLACEHOLDER_RE = re.compile(r"\{\{([^{}]+)\}\}")
+_WORD_RE = re.compile(r"\[[a-z]+\]|\w+")
 
 # Bitext `{{...}}` placeholders that stand for PII map to the same masks. Rules are checked in
-# order on the placeholder name. Others (e.g. {{Person Name}}) are left to the Bitext ETL (B3).
+# order on the placeholder name. All others become [ENTITY], so no Bitext-only token remains (B3).
 _PLACEHOLDER_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"e-?mail", re.IGNORECASE), EMAIL),
     (re.compile(r"\burl\b|website", re.IGNORECASE), URL),
@@ -37,7 +39,7 @@ def _placeholder_mask(match: re.Match[str]) -> str:
     for pattern, mask in _PLACEHOLDER_RULES:
         if pattern.search(name):
             return mask
-    return match.group(0)
+    return ENTITY
 
 
 def _phone_mask(match: re.Match[str]) -> str:
@@ -61,6 +63,11 @@ def mask_pii(text: str) -> str:
 
 def collapse_whitespace(text: str) -> str:
     return _WHITESPACE_RE.sub(" ", text).strip()
+
+
+def word_set(text: str) -> frozenset[str]:
+    """Lowercase words and mask tokens of normalized text: the unit of near-duplicate checks."""
+    return frozenset(_WORD_RE.findall(text.lower()))
 
 
 def _sha256_of_turns(turns: Sequence[Turn]) -> str:

@@ -1,0 +1,14 @@
+# Bitext curation and split (B3; docs/data.md §1, §5). Fixed before the build reads any text;
+# a change needs a new dataset version.
+version: 1
+
+# The raw CSV, read only through a B0 build session (configs/data_access.yaml raw_sources).
+source: data/raw/bitext/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv
+
+# Within each intent, clusters are ordered by SHA-256(split_salt:cluster ID) and cut by
+# cumulative item count.
+split_salt: bitext-split-v1
+fractions: { train: 0.8, dev: 0.1, test: 0.1 }
+
+# Held out entirely as unseen_test (generalization to unseen intents; not a v1 claim).
+unseen_intents: [check_cancellation_fee, newsletter_subscription, switch_account]

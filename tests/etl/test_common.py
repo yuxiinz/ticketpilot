@@ -26,6 +26,7 @@ from ticketpilot.etl.common import (
     write_manifest,
 )
 from ticketpilot.eval.access import AccessGuard, StaleArtifactError
+from ticketpilot.text import PREPROCESSING_VERSION
 
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 SHA = "a" * 64
@@ -249,7 +250,7 @@ def guard(tmp_path: Path) -> AccessGuard:
 
 PROVENANCE = SealedIndexProvenance(
     fingerprint_method="minhash_lsh",
-    preprocessing_version=1,
+    preprocessing_version=PREPROCESSING_VERSION,
     sources={"data/raw/twitter/sample.csv": SHA},
     configs={"configs/pools.yaml": SHA, "configs/leakage.yaml": "b" * 64},
 )

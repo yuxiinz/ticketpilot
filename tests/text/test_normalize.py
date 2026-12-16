@@ -8,7 +8,14 @@ from pydantic import ValidationError
 
 from ticketpilot.contracts.systemone import SystemOneRequest
 from ticketpilot.contracts.text import NormalizedTranscript, Turn
-from ticketpilot.text import MAX_TURNS, mask_pii, normalize_transcript
+from ticketpilot.text import (
+    MASK_TOKENS,
+    MAX_TURNS,
+    PREPROCESSING_VERSION,
+    mask_pii,
+    normalize_transcript,
+    word_set,
+)
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
@@ -53,18 +60,36 @@ def test_short_digit_groups_are_numbers_not_phones() -> None:
     ("raw", "masked"),
     [
         ("where is order {{Order Number}}", "where is order [NUMBER]"),
-        ("refund {{Currency Symbol}}{{Refund Amount}}", "refund {{Currency Symbol}}[NUMBER]"),
+        ("refund {{Currency Symbol}}{{Refund Amount}}", "refund [ENTITY][NUMBER]"),
         ("call {{Customer Support Phone Number}}", "call [PHONE]"),
         ("visit {{Website URL}}", "visit [URL]"),
         ("write to {{Customer Support Email}}", "write to [EMAIL]"),
         ("my id is {{Account ID}}", "my id is [NUMBER]"),
-        # placeholders that are not PII masks are left for the Bitext ETL (B3)
-        ("I am {{Person Name}}", "I am {{Person Name}}"),
-        ("use {{Forgot PIN Code}}", "use {{Forgot PIN Code}}"),
+        # every other placeholder becomes one generic mask (B3), so no Bitext-only token remains
+        ("I am {{Person Name}}", "I am [ENTITY]"),
+        ("use {{Forgot PIN Code}}", "use [ENTITY]"),
     ],
 )
 def test_bitext_placeholders_map_to_the_same_masks(raw: str, masked: str) -> None:
     assert mask_pii(raw) == masked
+
+
+def test_no_placeholder_survives_masking() -> None:
+    masked = mask_pii("{{Salutation}} {{Client First Name}}, your {{Account Type}} plan")
+    assert "{{" not in masked
+    assert masked == "[ENTITY] [ENTITY], your [ENTITY] plan"
+
+
+def test_word_set_lowercases_words_and_keeps_mask_tokens() -> None:
+    assert word_set("Cancel ORDER [NUMBER], cancel it!") == frozenset(
+        {"cancel", "order", "[number]", "it"}
+    )
+    assert word_set("") == frozenset()
+
+
+def test_preprocessing_version_was_bumped_for_the_entity_mask() -> None:
+    assert PREPROCESSING_VERSION == 2
+    assert "[ENTITY]" in MASK_TOKENS
 
 
 # --- Normalized transcript --------------------------------------------------------------------

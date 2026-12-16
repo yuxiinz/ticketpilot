@@ -52,7 +52,7 @@ v3.3 (2026-12-14, DOC2) removes human annotation. Dev, frozen test and the prior
 | Chatwoot web, worker, Postgres, Redis | 0 | host system, official image pinned to `v4.19.0-ce` |
 | `tp-api` | 0 | FastAPI: `POST /v1/systemone` (S1), `POST /webhooks/chatwoot` (S3), `/healthz`, `/metrics`; loads the current M1 model |
 | `tp-db` | 0 | Postgres: prediction log, webhook events, observed labels, inferred outcomes |
-| Spark ETL jobs | 1 | Bitext and Twitter curation, near-duplicate detection, pool assignment, leakage checks |
+| Spark ETL jobs | 1 | Twitter curation, near-duplicate detection, pool assignment, leakage checks; Bitext curation (B3) is plain Python, because the guard reads and writes bytes and the source is small |
 | Teacher labeling job | 1 | labels Twitter **train-pool** prefixes (training data) and **simulation-pool** prefixes (labels for simulated agents) with a hosted LLM, following the annotation guide; dev only for validation; public data only, never test or production data |
 | Reference-labeling job | 1 | two hosted LLMs from different providers, neither the teacher's model, label dev, test and the priority set independently; consensus per label, disagreements masked; the only LLM calls allowed on dev/test text (test only in B0 build mode, before freeze) |
 | MLflow | 1 (tracking), 2 (registry) | experiment tracking; model registry with aliases `@champion`, `@challenger` |
